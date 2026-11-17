@@ -1,5 +1,8 @@
 #!/usr/bin/env node
-/** The bazaar command: `bazaar keeper …` runs the keeper; `wallet` and `mock-prices` are shared tools. */
+/**
+ * The bazaar command: `bazaar keeper …` runs the keeper; `wallet` and `mock-prices` are shared tools, and
+ * `price-signer` serves a testnet's own signed prices.
+ */
 
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -109,6 +112,22 @@ export interface MockPricesArgs {
   /** the environment variable that holds the token every client must present */
   tokenEnv?: string;
 }
+export interface PriceSignerArgs {
+  /** each market as given: FEED=COIN[@SCHEDULE] */
+  market: string[];
+  host: string;
+  port: number;
+  /** milliseconds between reads of Hyperliquid */
+  pollMs: number;
+  /** hours of one-second history kept */
+  retentionHours: number;
+  /** the environment variable that holds the signing key */
+  keyEnv: string;
+  /** the environment variable that holds the token every client must present */
+  tokenEnv?: string;
+  /** Hyperliquid's info endpoint */
+  hyperliquidUrl: string;
+}
 
 /** A command's body: resolves to its exit code (nothing = 0), or throws CliExit / ConfigError / WalletError. */
 type Handler<A> = (args: A, deps: CliDeps) => Promise<number | void>;
@@ -124,6 +143,7 @@ export interface Handlers {
   run: Handler<RunArgs>;
   wallet: Handler<WalletArgs>;
   mockPrices: Handler<MockPricesArgs>;
+  priceSigner: Handler<PriceSignerArgs>;
 }
 
 // ---- argument values ----
@@ -191,6 +211,15 @@ function parsePort(v: string): number {
 }
 
 /** `FEED_ID=USD`, the feed as its Pyth Pro number or the bytes32 that holds it: added to `prev` under the number. */
+/** An option parser for a whole number no smaller than `min`. */
+function parseWhole(min: number): (v: string) => number {
+  return (v) => {
+    const n = /^\d{1,9}$/.test(v.trim()) ? Number(v) : Number.NaN;
+    if (!Number.isSafeInteger(n) || n < min) throw new InvalidArgumentError(`expected a whole number, at least ${min}`);
+    return n;
+  };
+}
+
 function collectPrice(v: string, prev: Record<string, number>): Record<string, number> {
   const usage = "expected FEED_ID=USD with a Pyth Pro feed id (a number, or the bytes32 a pair reports), e.g. 2=3000 for ETH/USD";
   const i = v.indexOf("=");
@@ -698,6 +727,35 @@ async function cmdMockPrices(a: MockPricesArgs): Promise<void> {
   await serveMockPro(a.rpc, a.price, { host: a.host, port: a.port, token });
 }
 
+async function cmdPriceSigner(a: PriceSignerArgs): Promise<void> {
+  const signing = await import("../devtools/price-signer.js");
+  let markets: ReturnType<typeof signing.parseMarket>[];
+  try {
+    markets = a.market.map(signing.parseMarket);
+    signing.checkMarkets(markets);
+  } catch (e) {
+    throw new CliExit(2, c.red(e instanceof Error ? e.message : String(e)));
+  }
+  // The key and the token come from the environment, never from the command line, where other users'
+  // process listings show them. Neither is quoted in a message.
+  const key = (process.env[a.keyEnv] ?? "").trim();
+  if (key === "") throw new CliExit(2, c.red(`--key-env names ${a.keyEnv}, which is not set or is empty: it must hold the signing key`));
+  if (!/^0x[0-9a-fA-F]{64}$/.test(key)) throw new CliExit(2, c.red(`${a.keyEnv} must hold the signing key as 0x and 64 hex digits`));
+  let token: string | null = null;
+  if (a.tokenEnv !== undefined) {
+    token = process.env[a.tokenEnv] ?? "";
+    if (token === "") throw new CliExit(2, c.red(`--token-env names ${a.tokenEnv}, which is not set or is empty`));
+  }
+  await signing.servePriceSigner(key, markets, {
+    host: a.host,
+    port: a.port,
+    token,
+    pollMs: a.pollMs,
+    retentionHours: a.retentionHours,
+    hyperliquidUrl: a.hyperliquidUrl,
+  });
+}
+
 export const DEFAULT_HANDLERS: Handlers = {
   init: cmdInit,
   doctor: cmdDoctor,
@@ -709,6 +767,7 @@ export const DEFAULT_HANDLERS: Handlers = {
   run: cmdRun,
   wallet: cmdWallet,
   mockPrices: cmdMockPrices,
+  priceSigner: cmdPriceSigner,
 };
 
 // ---- the parser ----
@@ -888,6 +947,47 @@ export function buildProgram(d: CliDeps, setCode: (code: number) => void): Comma
     .option("--token-env <NAME>", "the environment variable holding a token every client must present (the symbols registry excepted)")
     .action(async (o: MockPricesArgs) =>
       done(await d.handlers.mockPrices({ rpc: o.rpc, price: o.price, host: o.host, port: o.port, ...(o.tokenEnv !== undefined ? { tokenEnv: o.tokenEnv } : {}) }, d)),
+    );
+
+  program
+    .command("price-signer")
+    .summary("serve prices read from Hyperliquid, signed with your own key (a testnet without Pyth Pro)")
+    .description(
+      "Serve a Pyth Pro compatible price endpoint, until Ctrl-C or SIGTERM: the price stream, the request API with\n" +
+        "its one-second archive, and the symbols registry. Each market's price is read from a Hyperliquid perpetual\n" +
+        "and signed with the key in --key-env. Only a deployment whose verifier trusts that key's address accepts\n" +
+        "its updates (the contracts' SEPOLIA_PRICE_SIGNER). Point keepers and bots at it with prices.endpoint.",
+    )
+    .option(
+      "--market <FEED=COIN[@SCHEDULE]>",
+      "a Pyth Pro feed number, the Hyperliquid coin that prices it, and when it trades (24/7, the default, or us-equity): " +
+        "1=BTC, 1314=xyz:NVDA@us-equity; repeatable",
+      (v: string, prev: string[]) => [...prev, v],
+      [] as string[],
+    )
+    .option("--host <host>", "the address to listen on", "0.0.0.0")
+    .option("--port <port>", "the port to listen on", parsePort, 8787)
+    .option("--poll-ms <ms>", "milliseconds between reads of Hyperliquid, each one request per dex in use", parseWhole(250), 3000)
+    .option("--retention-hours <hours>", "hours of one-second history kept for settlements and look-backs", parseWhole(1), 60)
+    .option("--key-env <NAME>", "the environment variable holding the signing key (0x and 64 hex digits)", "PRICE_SIGNER_KEY")
+    .option("--token-env <NAME>", "the environment variable holding a token every client must present (the symbols registry excepted)")
+    .option("--hyperliquid-url <url>", "Hyperliquid's info endpoint", "https://api.hyperliquid.xyz/info")
+    .action(async (o: PriceSignerArgs) =>
+      done(
+        await d.handlers.priceSigner(
+          {
+            market: o.market,
+            host: o.host,
+            port: o.port,
+            pollMs: o.pollMs,
+            retentionHours: o.retentionHours,
+            keyEnv: o.keyEnv,
+            hyperliquidUrl: o.hyperliquidUrl,
+            ...(o.tokenEnv !== undefined ? { tokenEnv: o.tokenEnv } : {}),
+          },
+          d,
+        ),
+      ),
     );
 
   return program;

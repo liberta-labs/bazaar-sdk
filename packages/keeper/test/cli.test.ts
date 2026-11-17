@@ -55,7 +55,7 @@ function capture() {
   return { io, out, err, text: () => out.join("\n"), errText: () => err.join("\n") };
 }
 
-const HANDLER_NAMES = ["init", "doctor", "start", "status", "markets", "earnings", "opportunities", "run", "wallet", "mockPrices"] as const;
+const HANDLER_NAMES = ["init", "doctor", "start", "status", "markets", "earnings", "opportunities", "run", "wallet", "mockPrices", "priceSigner"] as const;
 
 /** Run the parser with every command replaced by a recorder. */
 async function parse(argv: string[]) {
@@ -295,6 +295,54 @@ describe("argument parsing", () => {
     expect(unset.err).toContain("--token-env names MADE_UP_MOCK_TOKEN, which is not set or is empty");
   });
 
+  it("price-signer", async () => {
+    const r = await parse(["price-signer", "--market", "1=BTC", "--market", "1314=xyz:NVDA@us-equity", "--port", "9000"]);
+    expect(r.calls).toEqual([
+      [
+        "priceSigner",
+        {
+          market: ["1=BTC", "1314=xyz:NVDA@us-equity"],
+          host: "0.0.0.0",
+          port: 9000,
+          pollMs: 3000,
+          retentionHours: 60,
+          keyEnv: "PRICE_SIGNER_KEY",
+          hyperliquidUrl: "https://api.hyperliquid.xyz/info",
+        },
+      ],
+    ]);
+    expect((await parse(["price-signer", "--token-env", "SIGNER_TOKEN", "--poll-ms", "5000"])).calls[0]![1]).toMatchObject({
+      tokenEnv: "SIGNER_TOKEN",
+      pollMs: 5000,
+    });
+    for (const argv of [["--poll-ms", "100"], ["--poll-ms", "fast"], ["--retention-hours", "0"], ["--key", "0xabc"]]) {
+      expect((await parse(["price-signer", ...argv])).code, argv.join(" ")).toBe(2);
+    }
+  });
+
+  it("price-signer refuses bad markets and a missing or malformed key, without quoting the key", async () => {
+    const run = async (argv: string[]) => {
+      const cap = capture();
+      const code = await main(["price-signer", ...argv], { out: cap.io });
+      return { code, err: cap.errText() };
+    };
+    const bad = await run(["--market", "1=BTC@weekdays"]);
+    expect(bad.code).toBe(2);
+    expect(bad.err).toContain("expected FEED=COIN[@SCHEDULE]");
+    expect((await run(["--market", "1=BTC", "--market", "1=ETH"])).err).toContain("feed 1 is given twice");
+    expect((await run([])).err).toContain("give at least one --market");
+    delete process.env.MADE_UP_SIGNER_KEY;
+    const unset = await run(["--market", "1=BTC", "--key-env", "MADE_UP_SIGNER_KEY"]);
+    expect(unset.code).toBe(2);
+    expect(unset.err).toContain("--key-env names MADE_UP_SIGNER_KEY, which is not set or is empty");
+    process.env.MADE_UP_SIGNER_KEY = "0xdeadbeefdeadbeef";
+    const malformed = await run(["--market", "1=BTC", "--key-env", "MADE_UP_SIGNER_KEY"]);
+    delete process.env.MADE_UP_SIGNER_KEY;
+    expect(malformed.code).toBe(2);
+    expect(malformed.err).toContain("MADE_UP_SIGNER_KEY must hold the signing key as 0x and 64 hex digits");
+    expect(malformed.err).not.toContain("deadbeef");
+  });
+
   it("usage errors exit 2, help exits 0", async () => {
     for (const argv of [[], ["keeper"], ["bogus"], ["keeper", "bogus"], ["keeper", "status", "--bogus"], ["mock-prices", "-c", "x.yaml"]]) {
       const r = await parse(argv);
@@ -322,7 +370,7 @@ describe("argument parsing", () => {
     };
     walk(program);
     expect(seen.sort()).toEqual(
-      ["bazaar", "doctor", "earnings", "init", "keeper", "markets", "mock-prices", "opportunities", "run", "start", "status", "wallet"].sort(),
+      ["bazaar", "doctor", "earnings", "init", "keeper", "markets", "mock-prices", "opportunities", "price-signer", "run", "start", "status", "wallet"].sort(),
     );
   });
 });

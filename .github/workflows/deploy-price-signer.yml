@@ -1,0 +1,76 @@
+# Deploys the testnet's price signer to Fly.io (the app named in price-signer.fly.toml) when its code or
+# its deployment files change on main.
+#
+# The SDK and keeper are type-checked and tested before anything is deployed. Fly builds the image from
+# the Dockerfile on its own builders, and price-signer.fly.toml runs `bazaar price-signer` in it.
+#
+# The signer's key (PRICE_SIGNER_KEY) lives in Fly, never here. The repository needs one secret:
+#   FLY_API_TOKEN_PRICE_SIGNER  a deploy token for the signer's app alone:
+#                               fly tokens create deploy -a bazaar-price-signer
+
+name: Deploy price signer
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/sdk/src/**"
+      - "packages/keeper/src/**"
+      - "packages/*/package.json"
+      - "packages/*/tsconfig.json"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.base.json"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "price-signer.fly.toml"
+      - ".github/workflows/deploy-price-signer.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time, and none cancelled halfway: a cancelled deploy can leave the machine mid-update.
+concurrency:
+  group: fly-price-signer
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Require the Fly deploy token
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN_PRICE_SIGNER }}
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "::error::The repository secret FLY_API_TOKEN_PRICE_SIGNER is not set. Create one with 'fly tokens create deploy -a bazaar-price-signer' and add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install
+        run: npm ci --ignore-scripts
+
+      - name: Build and type-check
+        run: |
+          npm run build
+          npm run typecheck:check
+
+      - name: Test
+        run: npm test
+
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1.6
+
+      - name: Deploy to Fly.io
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN_PRICE_SIGNER }}
+        # One machine only: the archive lives in its memory.
+        run: flyctl deploy --config price-signer.fly.toml --remote-only --ha=false

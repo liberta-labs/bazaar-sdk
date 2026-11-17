@@ -23,7 +23,9 @@
  *
  * It listens on this machine only (localhost, 127.0.0.0/8 or ::1) unless it has a token, since anyone
  * who reaches it can set the prices a keeper acts on. With a token, every request but the symbols
- * registry must present it, the price controls included.
+ * registry must present it, the price controls included. Served as a public service
+ * ({@link startMockPro}'s `public`), it has no price controls, so it may listen anywhere with or without
+ * a token: that is how `bazaar price-signer` serves the prices it signs.
  *
  * Feeds are Pyth Pro feed numbers. Wherever one is taken it may also be given as decimal digits or as
  * the bytes32 a pair reports (its `baseFeedId`).
@@ -189,8 +191,13 @@ export interface MockFeedState {
 }
 
 export interface MockProOptions {
-  /** Starting prices in USD, by feed. ETH/USD is added at $2,000 when left out: the keeper prices gas with it. */
+  /**
+   * Starting prices in USD, by feed. ETH/USD is added at $2,000 when left out, unless `addEth` is
+   * false: the keeper prices gas with it.
+   */
   prices?: FeedEntries<number> | null;
+  /** Whether ETH/USD is served at $2,000 when `prices` leaves it out; default true. */
+  addEth?: boolean;
   /** Pyth symbols by feed ("Crypto.BTC/USD"), for the symbols registry. */
   symbols?: FeedEntries<string> | null;
   /**
@@ -234,6 +241,27 @@ export interface MockUpdate {
   readonly feeds: readonly MockFeedState[];
 }
 
+/**
+ * The index of the last era in `list` that starts at or before `us`, or -1 when none does. Eras are
+ * kept in order of their start ({@link MockPro} never dates one before the era it follows), so a
+ * binary search finds it however long a feed's history grows.
+ */
+function eraIndex(list: readonly Era[], us: bigint): number {
+  let lo = 0;
+  let hi = list.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid]!.atUs <= us) {
+      found = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return found;
+}
+
 export class MockPro {
   readonly clock: MockClock;
   /** Pyth symbols by feed number. */
@@ -245,6 +273,8 @@ export class MockPro {
   private readonly signerKey: Hex;
   private readonly eras = new Map<number, Era[]>();
   private readonly confidences = new Map<number, bigint>();
+  /** The first instant {@link tick} answers for, in microseconds: zero until {@link prune} forgets history. */
+  private archiveFromUs = 0n;
 
   constructor(opts: MockProOptions = {}) {
     const rpc = opts.rpc ?? null;
@@ -259,7 +289,7 @@ export class MockPro {
     // Starting prices hold since the beginning of time, so the archive answers for any past second.
     for (const [id, usd] of entries(opts.prices)) this.eras.set(id, [{ atUs: 0n, price: mantissa(usd), live: true }]);
     const eth = proFeedId(ETH_USD_FEED);
-    if (!this.eras.has(eth)) this.eras.set(eth, [{ atUs: 0n, price: mantissa(2000), live: true }]);
+    if (opts.addEth !== false && !this.eras.has(eth)) this.eras.set(eth, [{ atUs: 0n, price: mantissa(2000), live: true }]);
     for (const [id, symbol] of entries(opts.symbols)) this.symbols.set(id, symbol);
     if (!this.symbols.has(eth)) this.symbols.set(eth, "Crypto.ETH/USD");
   }
@@ -358,11 +388,8 @@ export class MockPro {
   stateAt(id: number, timestampUs: bigint, asOfUs: bigint = timestampUs): MockFeedState | null {
     const list = this.eras.get(id);
     if (list === undefined) return null;
-    let era: Era | undefined;
-    for (const e of list) {
-      if (e.atUs > asOfUs) break;
-      era = e;
-    }
+    const at = eraIndex(list, asOfUs);
+    const era: Era | undefined = at < 0 ? undefined : list[at];
     // Before its first price the feed has none, which Pyth writes as a zero price with no generation time.
     if (era === undefined) return { id, price: 0n, confidence: 0n, generatedUs: 0n };
     let confidence = this.confidences.get(id);
@@ -418,8 +445,26 @@ export class MockPro {
   async tick(feeds: readonly FeedRef[], second: number, properties?: readonly string[] | null): Promise<MockUpdate | null> {
     await this.sync();
     const timestampUs = BigInt(second) * MICROS;
-    if (timestampUs > this.nowUs()) return null;
+    if (timestampUs > this.nowUs() || timestampUs < this.archiveFromUs) return null;
     return this.update(feeds, { timestampUs, channel: "fixed_rate@1000ms", properties });
+  }
+
+  /** The first second {@link tick} answers for, in unix seconds: 0 until {@link prune} forgets history. */
+  archiveStart(): number {
+    return Number((this.archiveFromUs + MICROS - 1n) / MICROS);
+  }
+
+  /**
+   * Forget every feed's history before `beforeUs`, keeping the era in force at that instant, and
+   * answer no tick before it from then on: an answer for an earlier second would read a feed's oldest
+   * kept era as though it had always held. Bounds what a long-running service keeps in memory.
+   */
+  prune(beforeUs: bigint): void {
+    if (beforeUs > this.archiveFromUs) this.archiveFromUs = beforeUs;
+    for (const [id, list] of this.eras) {
+      const at = eraIndex(list, this.archiveFromUs);
+      if (at > 0) this.eras.set(id, list.slice(at));
+    }
   }
 
   /** The symbols registry's entries, as Pyth's `/v1/symbols` words them. */
@@ -626,11 +671,26 @@ function message(u: MockUpdate, base64: boolean): Record<string, unknown> {
   };
 }
 
-async function handle(mock: MockPro, req: IncomingMessage, res: ServerResponse, listenHost: string): Promise<void> {
+/** How {@link startMockPro} serves a mock. */
+interface Serving {
+  /** The address it listens on. */
+  readonly host: string;
+  /**
+   * Whether the price controls under /mock are served, and the controls and the stream are kept from
+   * pages on other origins. Off for a public service, which has no controls and whose prices anyone
+   * may read.
+   */
+  readonly controls: boolean;
+  /** What GET /health answers with, or null to serve no /health. */
+  readonly health: (() => unknown) | null;
+}
+
+async function handle(mock: MockPro, req: IncomingMessage, res: ServerResponse, s: Serving): Promise<void> {
   const u = new URL(req.url ?? "/", "http://mock");
   const path = u.pathname.replace(/\/+$/, "");
   if (req.method === "GET") {
-    if (path === "/mock/price") return authorized(mock, req) ? json(res, 200, mock.prices()) : json(res, 401, { error: UNAUTHORIZED });
+    if (path === "/health" && s.health !== null) return json(res, 200, s.health());
+    if (path === "/mock/price" && s.controls) return authorized(mock, req) ? json(res, 200, mock.prices()) : json(res, 401, { error: UNAUTHORIZED });
     if (path === "/v1/symbols") {
       // The registry needs no token, as Pyth's needs none.
       const text = (u.searchParams.get("query") ?? "").toLowerCase();
@@ -648,8 +708,8 @@ async function handle(mock: MockPro, req: IncomingMessage, res: ServerResponse, 
     res.end(`Unsupported method (${req.method ?? ""})`);
     return;
   }
-  if (path === "/mock/price") {
-    const refused = refusePost(req, listenHost) ?? (authorized(mock, req) ? null : ([401, UNAUTHORIZED] as const));
+  if (path === "/mock/price" && s.controls) {
+    const refused = refusePost(req, s.host) ?? (authorized(mock, req) ? null : ([401, UNAUTHORIZED] as const));
     if (refused !== null) {
       req.resume(); // the body is not read: drain it
       return json(res, refused[0], { error: refused[1] });
@@ -805,14 +865,32 @@ export interface MockProServer {
   close(): Promise<void>;
 }
 
+export interface StartMockProOptions {
+  host?: string;
+  /** Port 0 picks a free one; default 8787. */
+  port?: number;
+  /**
+   * Serve it as a public price service: no price controls under /mock, and no check that a request
+   * comes from this machine, so it may listen on any address with or without a token (the token,
+   * when the mock has one, is still required). For a mock whose prices come from somewhere other than
+   * its controls, as `bazaar price-signer`'s do.
+   */
+  public?: boolean;
+  /** What GET /health answers with: a liveness probe for a hosted service. Default no /health. */
+  health?: (() => unknown) | null;
+}
+
 /** Serve `mock` in the background (port 0 picks a free one); resolves once it listens. */
-export async function startMockPro(mock: MockPro, opts: { host?: string; port?: number } = {}): Promise<MockProServer> {
+export async function startMockPro(mock: MockPro, opts: StartMockProOptions = {}): Promise<MockProServer> {
   const host = opts.host ?? "127.0.0.1";
-  const refusal = listenRefusal(host, mock.token);
-  if (refusal !== null) throw new Error(refusal);
+  const serving: Serving = { host, controls: opts.public !== true, health: opts.health ?? null };
+  if (serving.controls) {
+    const refusal = listenRefusal(host, mock.token);
+    if (refusal !== null) throw new Error(refusal);
+  }
   const open = new Set<() => void>();
   const server = createServer((req, res) => {
-    handle(mock, req, res, host).catch((e: unknown) => {
+    handle(mock, req, res, serving).catch((e: unknown) => {
       if (!res.headersSent) json(res, 500, { error: errorText(e) });
       else res.destroy();
     });
@@ -830,7 +908,7 @@ export async function startMockPro(mock: MockPro, opts: { host?: string; port?: 
       socket.destroy();
     };
     if (path !== "/v1/stream") return refuse("404 Not Found");
-    if (refuseForeign(req, host, "read the price stream") !== null) return refuse("403 Forbidden");
+    if (serving.controls && refuseForeign(req, host, "read the price stream") !== null) return refuse("403 Forbidden");
     if (!authorized(mock, req)) return refuse("401 Unauthorized");
     sockets.handleUpgrade(req, socket, head, (ws) => serveStream(mock, ws, open));
   });

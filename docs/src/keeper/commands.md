@@ -1,7 +1,8 @@
 # Commands
 
 Everything the `bazaar` command does. `bazaar keeper <command>` runs the keeper; `bazaar wallet` and
-`bazaar mock-prices` are shared tools. Every command has `--help`.
+`bazaar mock-prices` are shared tools, and `bazaar price-signer` serves a testnet's own signed prices.
+Every command has `--help`.
 
 | Command | What it does |
 |---|---|
@@ -15,6 +16,7 @@ Everything the `bazaar` command does. `bazaar keeper <command>` runs the keeper;
 | [`keeper run`](#keeper-run) | one operation now |
 | [`wallet`](#wallet) | create, import or list wallets |
 | [`mock-prices`](#mock-prices) | a mock Pyth Pro price endpoint for a local chain |
+| [`price-signer`](#price-signer) | prices read from Hyperliquid, signed with your own key, for a testnet without Pyth Pro |
 
 ## Common Options
 
@@ -290,4 +292,37 @@ trusts, and stamped with the chain's time. For local testing only:
 
 ```text
 mock Pyth Pro on http://127.0.0.1:8787 (stream ws://127.0.0.1:8787/v1/stream), on the clock of http://127.0.0.1:8545; feeds: 2
+```
+
+## `price-signer`
+
+```bash
+PRICE_SIGNER_KEY=0x... bazaar price-signer --market <FEED=COIN[@SCHEDULE]>... \
+  [--host 0.0.0.0] [--port 8787] [--poll-ms 3000] [--retention-hours 60] \
+  [--key-env PRICE_SIGNER_KEY] [--token-env <NAME>] [--hyperliquid-url https://api.hyperliquid.xyz/info]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--market <FEED=COIN[@SCHEDULE]>` | none | a Pyth Pro feed number, the Hyperliquid perpetual whose reference price prices it, and when it trades; repeatable. The coin is a main-dex name (`1=BTC`) or `<dex>:<name>` on a builder-deployed dex (`1314=xyz:NVDA`). The schedule is `24/7` (the default) or `us-equity`: Sunday 20:00 to Friday 20:00 New York time, market holidays not observed |
+| `--host <host>` | `0.0.0.0` | the address to listen on. The service has no price controls, so it may listen anywhere |
+| `--port <port>` | `8787` | the port |
+| `--poll-ms <ms>` | `3000` | milliseconds between reads of Hyperliquid, at least 250. Each read is one request per dex the markets name, weighed against Hyperliquid's per-address request budget |
+| `--retention-hours <hours>` | `60` | hours of one-second history kept for settlements and the price board's 24-hour look-back |
+| `--key-env <NAME>` | `PRICE_SIGNER_KEY` | the environment variable holding the signing key, 0x and 64 hex digits. Read from the environment, never the command line |
+| `--token-env <NAME>` | none | the environment variable holding a token every client must present (the symbols registry needs none) |
+| `--hyperliquid-url <url>` | Hyperliquid's | the info endpoint prices are read from |
+
+Serves a Pyth Pro compatible endpoint until Ctrl-C or SIGTERM: the price stream, the request API with
+its one-second archive, the symbols registry, and `GET /health` (the signer's address and each feed's
+state). Point keepers at it with `prices.endpoint`, and the bots and the relayer with `PRICE_ENDPOINT`.
+
+Only a deployment whose verifier trusts the key's address accepts its updates: the contracts'
+Arbitrum Sepolia config deploys one when `SEPOLIA_PRICE_SIGNER` holds that address. A feed is live
+while its schedule is open and Hyperliquid answers; otherwise its updates carry its last price forward
+with the time it went quiet, which every consumer reads as stale. The confidence is half the spread
+between Hyperliquid's impact prices, kept between 1 and 100 basis points of the price.
+
+```text
+price-signer on http://0.0.0.0:8787 (stream ws://0.0.0.0:8787/v1/stream), signing as 0x..., 7 markets from Hyperliquid every 3000 ms
 ```
