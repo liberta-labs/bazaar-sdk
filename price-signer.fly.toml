@@ -21,7 +21,7 @@ kill_timeout = 10
 # The image's entrypoint is the bazaar command; this replaces its default `keeper start`. Each market
 # is a Pyth Pro feed number, so pairs keep the feed ids they would carry on Pyth.
 [processes]
-  app = "price-signer --host 0.0.0.0 --port 8787 --market 1=BTC --market 2=ETH --market 13=DOGE --market 1314=xyz:NVDA@us-equity --market 1435=xyz:TSLA@us-equity --market 1436=xyz:TSM@us-equity --market 1294=xyz:MSTR@us-equity"
+  app = "price-signer --host 0.0.0.0 --port 8787 --market 1=BTC --market 2=ETH --market 13=DOGE --market 66=ZEC --market 200=XMR --market 500=MOODENG --market 1314=xyz:NVDA@us-equity --market 1435=xyz:TSLA@us-equity --market 1436=xyz:TSM@us-equity --market 1294=xyz:MSTR@us-equity --market 2289=xyz:HIMS@us-equity --market 3314=xyz:SPCX@us-equity --market 3437=xyz:SKHY@us-equity"
 
 [http_service]
   internal_port = 8787
