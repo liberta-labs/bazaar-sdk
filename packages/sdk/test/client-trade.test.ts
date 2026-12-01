@@ -348,6 +348,59 @@ describe("amendOrders", () => {
 });
 
 describe("cancelOrders", () => {
+  const BEST_EFFORT_BIT = 1n << 192n;
+
+  it("best-effort cancel reads a live order by its unflagged id and preserves the flag in calldata", async () => {
+    const { fake, ctx } = fakeContext();
+    const id = 7n;
+    const flagged = id | BEST_EFFORT_BIT;
+    fake.pair("orders", ([readId]: readonly [bigint]) => readId === id ? storedOrder() : storedOrder({ creator: "0x0000000000000000000000000000000000000000" }));
+    fake.lens("triggerBounty", 0n);
+
+    const bestEffort = await cancelOrders(ctx, PAIR, alice.address, [flagged]);
+    const strict = await cancelOrders(ctx, PAIR, alice.address, [id]);
+
+    expect(fake.callsTo("orders").map((c) => c.args[0])).toEqual([id, id]);
+    expect(fake.callsTo("triggerBounty").map((c) => c.args[1])).toEqual([id, id]);
+    expect(decodeFunctionData({ abi: pairAbi, data: bestEffort.data }).args).toEqual([[flagged], 0n, 0n, 0n, "0x", "0x"]);
+    expect(decodeFunctionData({ abi: pairAbi, data: strict.data }).args).toEqual([[id], 0n, 0n, 0n, "0x", "0x"]);
+    expect(bestEffort.summary).toBe("Cancel order #7");
+    expect(strict.summary).toBe("Cancel order #7");
+  });
+
+  it("best-effort cancel allows an ended order without a bounty and reclaims one with a bounty", async () => {
+    const { fake, ctx } = fakeContext();
+    const os: Record<string, ReturnType<typeof storedOrder>> = {
+      "8": storedOrder({ canceledBlock: 900n }),
+      "9": storedOrder({ canceledBlock: 900n }),
+      "10": storedOrder({ creator: bob.address }),
+    };
+    fake.pair("orders", ([id]: readonly [bigint]) => os[id.toString()] ?? storedOrder({ creator: "0x0000000000000000000000000000000000000000" }));
+    fake.lens("triggerBounty", ([, id]: readonly [unknown, bigint]) => id === 9n ? E18 : 0n);
+
+    const skipped = await cancelOrders(ctx, PAIR, alice.address, [8n | BEST_EFFORT_BIT]);
+    expect(skipped.summary).toBe("Cancel order #8");
+    expect((await rejectsInput(cancelOrders(ctx, PAIR, alice.address, [8n]))).message).toMatch(/already closed/);
+    const reclaimed = await cancelOrders(ctx, PAIR, alice.address, [9n | BEST_EFFORT_BIT]);
+    expect(reclaimed.summary).toBe("Cancel order #9 (reclaiming its bounty)");
+    expect((await rejectsInput(cancelOrders(ctx, PAIR, alice.address, [10n | BEST_EFFORT_BIT]))).message).toMatch(/Order #10 is not yours/);
+    expect(fake.callsTo("orders").map((c) => c.args[0])).toEqual([8n, 8n, 9n, 10n]);
+    expect(fake.callsTo("triggerBounty").map((c) => c.args[1])).toEqual([8n, 8n, 9n, 10n]);
+  });
+
+  it("best-effort cancel rejects flagged and unflagged duplicates of one order", async () => {
+    const { fake, ctx } = fakeContext();
+    const id = 7n;
+    const flagged = id | BEST_EFFORT_BIT;
+    fake.pair("orders", storedOrder());
+    fake.lens("triggerBounty", 0n);
+    for (const ids of [[id, flagged], [flagged, id], [flagged, flagged]]) {
+      expect((await rejectsInput(cancelOrders(ctx, PAIR, alice.address, ids))).message).toMatch(/Order #7 is listed twice/);
+    }
+    expect((await rejectsInput(cancelOrders(ctx, PAIR, alice.address, [BEST_EFFORT_BIT]))).field).toBe("orderIds");
+    expect(fake.callsTo("orders")).toHaveLength(0);
+  });
+
   it("checks the ids and the orders, and encodes the direct form", async () => {
     const { fake, ctx } = fakeContext();
     const os: Record<string, ReturnType<typeof storedOrder>> = {

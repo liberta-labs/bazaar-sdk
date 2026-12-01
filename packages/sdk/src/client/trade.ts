@@ -612,12 +612,16 @@ export async function amendOrders(ctx: BazaarContext, pair: Address, from: Addre
 
 // ---- cancellation ----
 
-/** 1 to MAX_CANCELS_PER_CALL (34) distinct order ids, as cancelOrders takes them. */
+const CANCEL_BEST_EFFORT_BIT = 1n << 192n;
+const cancelOrderId = (idWord: bigint) => idWord & ~CANCEL_BEST_EFFORT_BIT;
+
+/** 1 to MAX_CANCELS_PER_CALL (34) distinct underlying order ids, as cancelOrders takes them. */
 export function checkCancelIds(orderIds: readonly bigint[]): void {
   if (orderIds.length === 0) throw new InputError("orderIds", "Choose at least one order to cancel.");
   if (orderIds.length > MAX_CANCELS_PER_CALL) throw new InputError("orderIds", `At most ${MAX_CANCELS_PER_CALL} orders can be canceled at once.`);
   const seen = new Set<bigint>();
-  for (const id of orderIds) {
+  for (const idWord of orderIds) {
+    const id = cancelOrderId(idWord);
     if (id <= 0n) throw new InputError("orderIds", "That is not an order id.");
     if (seen.has(id)) throw new InputError("orderIds", `Order #${id} is listed twice.`);
     seen.add(id);
@@ -629,34 +633,36 @@ export function checkCancelIds(orderIds: readonly bigint[]): void {
  * the book in the same write and its remaining keeper bounty returns to the trader's claimable
  * balance (claimFees). An order that
  * already ended (filled, expired, auto-canceled) but still holds a bounty can be "canceled" to
- * reclaim it; one with nothing left is refused here, as the pair would refuse it. No margin gate.
+ * reclaim it; one with nothing left is refused unless its id has the best-effort bit set, in which
+ * case the pair skips it. The bit is kept in calldata but cleared for reads and validation. No margin gate.
  */
 export async function cancelOrders(ctx: BazaarContext, pair: Address, from: Address, orderIds: readonly bigint[]): Promise<PreparedCall> {
   checkCancelIds(orderIds);
+  const readIds = orderIds.map(cancelOrderId);
   const me = getAddress(from);
   pair = await requirePair(ctx, pair);
   const lc = lensCodec();
   const [orders, bounties, currentBlock] = await Promise.all([
-    readOrders(ctx, pair, orderIds),
-    ctx.chain.batch(orderIds.map((id) => ({ to: ctx.lens, data: lc.encode("triggerBounty", pair, id) }))),
+    readOrders(ctx, pair, readIds),
+    ctx.chain.batch(readIds.map((id) => ({ to: ctx.lens, data: lc.encode("triggerBounty", pair, id) }))),
     ctx.chain.blockNumber(),
   ]);
   let reclaim = 0;
-  orderIds.forEach((id, i) => {
+  readIds.forEach((id, i) => {
     const o = orders.get(id)!;
     if (o.creator === ZERO_ADDRESS) throw new InputError("orderIds", `Order #${id} does not exist.`);
     if (getAddress(o.creator) !== me) throw new InputError("orderIds", `Order #${id} is not yours.`);
     if (!isLive(o, currentBlock)) {
       const [ok, d] = bounties[i]!;
       const bounty = ok ? lc.decode<bigint>("triggerBounty", d) : 0n;
-      if (bounty === 0n) {
+      if (bounty === 0n && (orderIds[i]! & CANCEL_BEST_EFFORT_BIT) === 0n) {
         throw new InputError("orderIds", o.canceledBlock === 0n && o.filledBlock === 0n ? `Order #${id} has already expired.` : `Order #${id} is already closed.`);
       }
-      reclaim++;
+      if (bounty > 0n) reclaim++;
     }
   });
   const data = encodePairWrite({ action: "cancelOrders", orderIds }, {}, DIRECT_META);
-  const what = orderIds.length === 1 ? `order #${orderIds[0]}` : `${orderIds.length} orders`;
+  const what = orderIds.length === 1 ? `order #${readIds[0]}` : `${orderIds.length} orders`;
   return {
     action: "cancelOrders",
     to: pair,
