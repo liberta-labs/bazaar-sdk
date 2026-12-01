@@ -7,7 +7,8 @@
 # Its address is printed at start and served at /health.
 #
 # Run exactly one machine: the one-second archive settlements and look-backs read lives in its
-# memory, and two machines would answer the same second with different prices.
+# memory, and two machines would answer the same second with different prices. A restart reads the
+# archive's last 25 hours back from Hyperliquid's one-minute candles (--history-hours).
 
 app = "bazaar-price-signer"
 primary_region = "iad"

@@ -10,15 +10,22 @@ import { privateKeyToAddress } from "viem/accounts";
 import { afterEach, describe, expect, it } from "vitest";
 import { MockPro } from "../src/devtools/mock-pro.js";
 import {
+  type CandleReader,
+  DEFAULT_HISTORY_HOURS,
   FALLBACK_CONFIDENCE_BP,
   MAX_CONFIDENCE_BP,
   MIN_CONFIDENCE_BP,
   PriceSigner,
+  type PriceSignerOptions,
   type PriceSignerServer,
   type Quote,
+  candlesOf,
   checkMarkets,
   confidenceOf,
   dexOf,
+  historyOf,
+  historyStart,
+  hyperliquidCandles,
   hyperliquidReader,
   parseMarket,
   quotesOf,
@@ -113,6 +120,61 @@ describe("Hyperliquid's answers", () => {
     status = 429;
     await expect(read("")).rejects.toThrow("Hyperliquid answered HTTP 429");
   });
+
+  it("reads a coin's one-minute candles, oldest first, leaving out what it cannot read", async () => {
+    const asked: unknown[] = [];
+    const candles = [{ t: 180_000, o: "101.5" }, { t: 60_000, o: "100" }, { t: 120_000, o: "nan" }, { t: "x", o: "1" }, null, { t: 240_000, o: "103" }];
+    const fakeFetch = (async (_url: string, init: RequestInit) => {
+      asked.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify(candles), { status: 200 });
+    }) as typeof fetch;
+    const read = hyperliquidCandles("https://hl.example/info", fakeFetch);
+    // The candle at 240,000 starts at the end of the span asked for: left out.
+    expect(await read("xyz:NVDA", 60_000, 240_000)).toEqual([
+      { t: 60_000, open: 100 },
+      { t: 180_000, open: 101.5 },
+    ]);
+    expect(asked).toEqual([{ type: "candleSnapshot", req: { coin: "xyz:NVDA", interval: "1m", startTime: 60_000, endTime: 239_999 } }]);
+    expect(() => candlesOf({ error: "bad request" })).toThrow("something other than a list of candles");
+  });
+});
+
+describe("history from candles", () => {
+  const btc = parseMarket("1=BTC");
+  const nvda = parseMarket("1314=xyz:NVDA@us-equity");
+
+  it("reads a market from the minute its history must reach, or a closed stock from the last minute it was open", () => {
+    const wednesday = utc(2026, 11, 18, 17) * 1000 + 30_000; // Wednesday 12:00:30 New York
+    expect(historyStart(btc, wednesday)).toBe(utc(2026, 11, 18, 17) * 1000);
+    expect(historyStart(nvda, wednesday)).toBe(utc(2026, 11, 18, 17) * 1000);
+    const saturday = utc(2026, 11, 21, 17) * 1000; // Saturday noon New York
+    expect(historyStart(btc, saturday)).toBe(saturday);
+    expect(historyStart(nvda, saturday)).toBe(utc(2026, 11, 21, 0, 59) * 1000); // Friday 19:59
+  });
+
+  it("records each open minute's opening trade, carries a price over a minute without one, and goes quiet at a close", () => {
+    const minute = (i: number) => utc(2026, 11, 21, 0, 57) * 1000 + i * 60_000; // from Friday 19:57 New York
+    const at = (i: number) => BigInt(minute(i)) * 1000n;
+    const candles = [
+      { t: minute(0), open: 150 },
+      { t: minute(2), open: 151 },
+      { t: minute(3), open: 152 },
+      { t: minute(5), open: 153 },
+    ];
+    // 19:58 has no candle and keeps 150; at 20:00 the stock closes, quiet at 19:59's 151, and later trades are not its price.
+    expect(historyOf(nvda, candles, minute(6))).toEqual([
+      { atUs: at(0), usd: 150, live: true },
+      { atUs: at(2), usd: 151, live: true },
+      { atUs: at(3), usd: 151, live: false },
+    ]);
+    // Around the clock, every change is kept and nothing goes quiet; nothing at or after the end.
+    expect(historyOf(btc, candles, minute(5))).toEqual([
+      { atUs: at(0), usd: 150, live: true },
+      { atUs: at(2), usd: 151, live: true },
+      { atUs: at(3), usd: 152, live: true },
+    ]);
+    expect(historyOf(btc, [], minute(5))).toEqual([]);
+  });
 });
 
 describe("the archive", () => {
@@ -134,6 +196,40 @@ describe("the archive", () => {
     expect((await mock.tick([BTC], 1_020))!.feeds[0]!.price).toBe(120n * 100_000_000n);
     expect((await mock.tick([BTC], 1_049))!.feeds[0]!.price).toBe(149n * 100_000_000n);
   });
+
+  it("reaches back with history every feed has, and only once every feed it serves has some", async () => {
+    let now = 2_000;
+    const mock = new MockPro({ signerKey: KEY, clock: () => now, addEth: false, prices: {} });
+    mock.prune(2_000n * US); // the service starts
+    mock.setPrice(BTC, 110);
+    mock.setPrice(NVDA, 210);
+    now = 2_010;
+    const btc = [
+      { atUs: 1_000n * US, usd: 100, live: true },
+      { atUs: 1_500n * US, usd: 105, live: false },
+      { atUs: 2_000n * US, usd: 999, live: true }, // at the start: the service's own record answers for it
+    ];
+    expect(mock.loadHistory(new Map([[BTC, btc]]), 900n * US)).toBeNull(); // NVDA has none
+    expect(mock.archiveStart()).toBe(2_000);
+    // The archive reaches back as far as every feed does: NVDA's history starts at 1,200.
+    expect(mock.loadHistory(new Map([[BTC, btc], [NVDA, [{ atUs: 1_200n * US, usd: 200, live: true }]]]), 900n * US)).toBe(1_200n * US);
+    expect(mock.archiveStart()).toBe(1_200);
+    expect(await mock.tick([BTC], 1_199)).toBeNull();
+    const early = (await mock.tick([BTC, NVDA], 1_300))!;
+    expect(early.feeds.map((f) => [f.price, f.generatedUs])).toEqual([
+      [100n * 100_000_000n, 1_300n * US],
+      [200n * 100_000_000n, 1_300n * US],
+    ]);
+    // Quiet from 1,500: the price carried forward with the time it went quiet.
+    expect((await mock.tick([BTC], 1_700))!.feeds[0]).toMatchObject({ price: 105n * 100_000_000n, generatedUs: 1_500n * US });
+    expect((await mock.tick([BTC], 2_005))!.feeds[0]!.price).toBe(110n * 100_000_000n);
+    const unordered = [
+      { atUs: 5n * US, usd: 1, live: true },
+      { atUs: 5n * US, usd: 2, live: true },
+    ];
+    expect(() => mock.loadHistory(new Map([[BTC, unordered], [NVDA, unordered]]), 0n)).toThrow("not in order of time");
+    expect(mock.archiveStart()).toBe(1_200);
+  });
 });
 
 describe("the price signer", () => {
@@ -149,7 +245,7 @@ describe("the price signer", () => {
     srv = null;
   });
 
-  const start = async (startMs: number): Promise<PriceSigner> => {
+  const start = async (startMs: number, extra: PriceSignerOptions = {}): Promise<PriceSigner> => {
     nowMs = startMs;
     quotes = new Map([
       ["BTC", { price: 64_000.5, halfSpread: 20 }],
@@ -163,6 +259,7 @@ describe("the price signer", () => {
       },
       now: () => nowMs,
       log: () => {},
+      ...extra,
     });
     srv = await startPriceSigner(signer, { host: "127.0.0.1", port: 0 });
     return signer;
@@ -261,6 +358,54 @@ describe("the price signer", () => {
     expect((await c.atTick([feedIdHex(BTC)], second - 1))).toBeNull();
     expect((await c.atTick([feedIdHex(BTC)], second + 2))!.prints[0]!.price).toBe(6_400_050_000_000n);
     expect((await c.atTick([feedIdHex(BTC)], second + 6))!.prints[0]!.price).toBe(6_500_000_000_000n);
+  });
+
+  it("reaches its archive back a day with each market's candles when it starts", async () => {
+    const startedMs = utc(2026, 11, 18, 17) * 1000; // Wednesday noon New York
+    const fromMs = startedMs - DEFAULT_HISTORY_HOURS * 3_600_000;
+    const asked: [string, number, number][] = [];
+    const candles: CandleReader = async (coin, from, until) => {
+      asked.push([coin, from, until]);
+      return coin === "BTC"
+        ? [
+            { t: from, open: 60_000 },
+            { t: from + 3_600_000, open: 61_000 },
+          ]
+        : [{ t: from, open: 150 }];
+    };
+    const signer = await start(startedMs, { candles, historyGapMs: 0 });
+    await signer.historyLoaded();
+    expect(asked).toEqual([
+      ["BTC", fromMs, startedMs],
+      ["xyz:NVDA", fromMs, startedMs],
+    ]);
+    const c = client();
+    const second = fromMs / 1000;
+    expect(await c.atTick([feedIdHex(BTC)], second - 1)).toBeNull();
+    expect((await c.atTick([feedIdHex(BTC), feedIdHex(NVDA)], second))!.prints.map((p) => p.price)).toEqual([6_000_000_000_000n, 15_000_000_000n]);
+    expect((await c.atTick([feedIdHex(BTC)], second + 3_600))!.prints[0]!.price).toBe(6_100_000_000_000n);
+    // From its start, the service's own record answers.
+    nowMs += 2_000;
+    expect((await c.atTick([feedIdHex(BTC)], startedMs / 1000 + 1))!.prints[0]!.price).toBe(6_400_050_000_000n);
+    expect(signer.health().archiveFrom).toBe(second);
+  });
+
+  it("keeps the archive starting with the service, and says why, when a market's candles cannot be read", async () => {
+    const lines: string[] = [];
+    const startedMs = utc(2026, 11, 18, 17) * 1000;
+    let tries = 0;
+    const candles: CandleReader = async (coin, from) => {
+      if (coin === "BTC") {
+        tries++;
+        throw new Error("Hyperliquid answered HTTP 429 for BTC's candles");
+      }
+      return [{ t: from, open: 150 }];
+    };
+    const signer = await start(startedMs, { candles, historyGapMs: 0, log: (line) => lines.push(line) });
+    await signer.historyLoaded();
+    expect(tries).toBe(3);
+    expect(signer.health().archiveFrom).toBe(startedMs / 1000);
+    expect(lines).toEqual(["price-signer: the archive starts with the service, without history: BTC: Hyperliquid answered HTTP 429 for BTC's candles"]);
   });
 
   it("refuses a key that is not 32 bytes of hex, without quoting it", () => {

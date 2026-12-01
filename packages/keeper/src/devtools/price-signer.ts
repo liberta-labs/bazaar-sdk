@@ -26,11 +26,17 @@
  *
  * Hyperliquid weighs each request against a per-address budget, and every dex a market names costs one
  * request per poll: keep `pollMs` long enough for the dexes in use (see the README).
+ *
+ * The archive keeps no record across restarts. Given a {@link CandleReader}, the service reads each
+ * market's one-minute candles when it starts and reaches the archive back `historyHours` with them, so a
+ * restart does not leave a price board's 24-hour look-back empty for a day. A candle is the perpetual's
+ * trades, not the reference price signed live: a second it answers for carries its minute's opening
+ * trade, close to that price but not equal to it.
  */
 
 import { type Hex, isHex } from "viem";
 import { privateKeyToAddress } from "viem/accounts";
-import { MockPro, type MockProServer, startMockPro } from "./mock-pro.js";
+import { type MockHistoryPoint, MockPro, type MockProServer, startMockPro } from "./mock-pro.js";
 
 /** Hyperliquid's info endpoint. */
 export const HYPERLIQUID_INFO_URL = "https://api.hyperliquid.xyz/info";
@@ -44,10 +50,29 @@ export const MIN_CONFIDENCE_BP = 1;
 export const MAX_CONFIDENCE_BP = 100;
 /** The confidence, in basis points of the price, when Hyperliquid reports no impact prices. */
 export const FALLBACK_CONFIDENCE_BP = 5;
+/** Hours the archive reaches back to when the service starts, unless set: a price board's 24-hour look-back and an hour to spare. */
+export const DEFAULT_HISTORY_HOURS = 25;
 /** The longest a request to Hyperliquid may take. */
 const REQUEST_TIMEOUT_MS = 5_000;
 /** The largest answer read from Hyperliquid, in bytes. */
 const MAX_ANSWER_BYTES = 8 * 1024 * 1024;
+const MINUTE_MS = 60_000;
+/**
+ * Milliseconds between two markets' candle requests unless set. A day of candles weighs about 45
+ * against Hyperliquid's 1,200 a minute and a weekend's look-back about 95, while polling two dexes
+ * every 3 seconds already weighs 800: four requests a minute stay inside the rest.
+ */
+const HISTORY_GAP_MS = 15_000;
+/** Passes over the markets whose candles could not be read. */
+const HISTORY_PASSES = 3;
+/** The wait before each pass after the first, in request gaps: a refusal for weight lasts into the next minute. */
+const HISTORY_RETRY_GAPS = 4;
+/**
+ * How far back a US stock's candles are read to find the price its last session closed at, when the
+ * archive's new start falls while it is closed: a weekend and a day. Hyperliquid keeps the latest
+ * 5,000 one-minute candles, about 83 hours.
+ */
+const MAX_LOOKBACK_MS = 72 * 3_600_000;
 
 /** When a market is priced: around the clock, or the span Pyth Pro prices a US stock. */
 export type Schedule = "24/7" | "us-equity";
@@ -137,6 +162,10 @@ export function confidenceOf(q: Quote): number {
   return Math.min(cap, Math.max(floor, raw));
 }
 
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
 /** A positive finite number from Hyperliquid's decimal string, or null. */
 function positive(v: unknown): number | null {
   const n = typeof v === "string" ? Number(v) : Number.NaN;
@@ -172,27 +201,102 @@ export function quotesOf(answer: unknown): Map<string, Quote> {
 /** Reads one dex's quotes from Hyperliquid. */
 export type QuoteReader = (dex: string) => Promise<Map<string, Quote>>;
 
+/** Posts `body` to Hyperliquid's info endpoint at `url` and parses the answer; `what` names the request in errors. */
+async function askHyperliquid(url: string, fetchFn: typeof fetch, body: unknown, what: string): Promise<unknown> {
+  const r = await fetchFn(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (r.status !== 200) {
+    r.body?.cancel().catch(() => undefined);
+    throw new Error(`Hyperliquid answered HTTP ${r.status} for ${what}`);
+  }
+  if (Number(r.headers.get("content-length") ?? 0) > MAX_ANSWER_BYTES) {
+    r.body?.cancel().catch(() => undefined);
+    throw new Error("Hyperliquid's answer is larger than expected: refusing it");
+  }
+  const text = await r.text();
+  if (text.length > MAX_ANSWER_BYTES) throw new Error("Hyperliquid's answer is larger than expected: refusing it");
+  return JSON.parse(text);
+}
+
 /** A {@link QuoteReader} over Hyperliquid's info endpoint. */
 export function hyperliquidReader(url: string = HYPERLIQUID_INFO_URL, fetchFn: typeof fetch = (i, o) => globalThis.fetch(i, o)): QuoteReader {
-  return async (dex) => {
-    const r = await fetchFn(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ type: "metaAndAssetCtxs", dex }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    if (r.status !== 200) {
-      r.body?.cancel().catch(() => undefined);
-      throw new Error(`Hyperliquid answered HTTP ${r.status} for dex ${JSON.stringify(dex)}`);
-    }
-    if (Number(r.headers.get("content-length") ?? 0) > MAX_ANSWER_BYTES) {
-      r.body?.cancel().catch(() => undefined);
-      throw new Error("Hyperliquid's answer is larger than expected: refusing it");
-    }
-    const text = await r.text();
-    if (text.length > MAX_ANSWER_BYTES) throw new Error("Hyperliquid's answer is larger than expected: refusing it");
-    return quotesOf(JSON.parse(text));
+  return async (dex) => quotesOf(await askHyperliquid(url, fetchFn, { type: "metaAndAssetCtxs", dex }, `dex ${JSON.stringify(dex)}`));
+}
+
+/** One one-minute candle: when its minute starts (unix ms) and its first trade's price in USD. */
+export interface CandleOpen {
+  readonly t: number;
+  readonly open: number;
+}
+
+/** Reads a coin's one-minute candles from `fromMs` up to, not including, `untilMs`, oldest first. */
+export type CandleReader = (coin: string, fromMs: number, untilMs: number) => Promise<CandleOpen[]>;
+
+/**
+ * The candles in one `candleSnapshot` answer, oldest first: those with a whole start time and a
+ * positive opening price. Throws an Error when the answer is not a list.
+ */
+export function candlesOf(answer: unknown): CandleOpen[] {
+  if (!Array.isArray(answer)) throw new Error("Hyperliquid answered with something other than a list of candles");
+  const out: CandleOpen[] = [];
+  for (const c of answer as ({ t?: unknown; o?: unknown } | null)[]) {
+    const open = positive(c?.o);
+    if (c === null || typeof c.t !== "number" || !Number.isSafeInteger(c.t) || open === null) continue;
+    out.push({ t: c.t, open });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+/** A {@link CandleReader} over Hyperliquid's info endpoint. */
+export function hyperliquidCandles(url: string = HYPERLIQUID_INFO_URL, fetchFn: typeof fetch = (i, o) => globalThis.fetch(i, o)): CandleReader {
+  return async (coin, fromMs, untilMs) => {
+    const req = { coin, interval: "1m", startTime: fromMs, endTime: untilMs - 1 };
+    const candles = candlesOf(await askHyperliquid(url, fetchFn, { type: "candleSnapshot", req }, `${coin}'s candles`));
+    return candles.filter((c) => c.t >= fromMs && c.t < untilMs);
   };
+}
+
+/**
+ * Where `m`'s candles are read from for its history to reach back to `fromMs`: that minute, unless its
+ * schedule is closed then. A closed market's updates carry the price of the last minute it was open,
+ * so its candles are read from that minute, found at most {@link MAX_LOOKBACK_MS} back.
+ */
+export function historyStart(m: SignedMarket, fromMs: number): number {
+  let t = Math.floor(fromMs / MINUTE_MS) * MINUTE_MS;
+  const floor = t - MAX_LOOKBACK_MS;
+  while (t > floor && !isOpen(m, t / 1000)) t -= MINUTE_MS;
+  return t;
+}
+
+/**
+ * The prices `m` had over `candles` (oldest first) up to `untilMs`, as the live service records them:
+ * while its schedule is open, each minute's opening trade, generated with every update; from the
+ * minute it closes, its last open price carried forward, quiet. A minute without a candle had no
+ * trade and keeps the price before it. Nothing is recorded before the first open minute with a price.
+ */
+export function historyOf(m: SignedMarket, candles: readonly CandleOpen[], untilMs: number): MockHistoryPoint[] {
+  const first = candles[0];
+  if (first === undefined) return [];
+  const opens = new Map<number, number>();
+  for (const c of candles) opens.set(Math.floor(c.t / MINUTE_MS), c.open);
+  const out: MockHistoryPoint[] = [];
+  let price: number | undefined;
+  let last: MockHistoryPoint | undefined;
+  for (let minute = Math.floor(first.t / MINUTE_MS); minute * MINUTE_MS < untilMs; minute++) {
+    price = opens.get(minute) ?? price;
+    if (price === undefined) continue;
+    const atUs = BigInt(minute * MINUTE_MS) * 1000n;
+    if (isOpen(m, minute * 60)) {
+      if (last === undefined || !last.live || last.usd !== price) out.push((last = { atUs, usd: price, live: true }));
+    } else if (last?.live) {
+      out.push((last = { atUs, usd: last.usd, live: false }));
+    }
+  }
+  return out;
 }
 
 /** One feed's state as /health reports it. */
@@ -218,6 +322,15 @@ export interface PriceSignerOptions {
   staleAfterMs?: number;
   /** Hours of one-second history kept; default {@link DEFAULT_RETENTION_HOURS}. */
   retentionHours?: number;
+  /**
+   * Reads one-minute candles, to reach the archive back `historyHours` when the service starts; left
+   * out, the archive starts with the service. {@link servePriceSigner} passes Hyperliquid's.
+   */
+  candles?: CandleReader | null;
+  /** Hours the archive reaches back to with `candles`, at most `retentionHours`; default {@link DEFAULT_HISTORY_HOURS}. 0 reads none. */
+  historyHours?: number;
+  /** Milliseconds between two markets' candle requests, and four of them before a pass over the markets that failed; default {@link HISTORY_GAP_MS}. */
+  historyGapMs?: number;
   /** The clock, in unix milliseconds; default the system clock. */
   now?: () => number;
   /** Told of failures worth an operator's attention; default console.warn. */
@@ -236,8 +349,15 @@ export class PriceSigner {
   readonly pollMs: number;
   readonly staleAfterMs: number;
   readonly retentionMs: number;
+  readonly historyMs: number;
 
   private readonly reader: QuoteReader;
+  private readonly candles: CandleReader | null;
+  private readonly historyGapMs: number;
+  /** When the service started (unix ms): where its own record, and so the archive, begins. */
+  private readonly startedMs: number;
+  private history: Promise<void> | null = null;
+  private stopped = false;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
   private readonly dexes: readonly string[];
@@ -264,14 +384,20 @@ export class PriceSigner {
     this.staleAfterMs = opts.staleAfterMs ?? 3 * this.pollMs;
     this.retentionMs = (opts.retentionHours ?? DEFAULT_RETENTION_HOURS) * 3_600_000;
     if (!(this.retentionMs >= 3_600_000)) throw new Error("the archive must keep at least an hour");
+    this.historyMs = (opts.historyHours ?? DEFAULT_HISTORY_HOURS) * 3_600_000;
+    if (!(this.historyMs >= 0 && this.historyMs <= this.retentionMs)) throw new Error("the history read back must fit the archive's retention");
     this.reader = opts.reader ?? hyperliquidReader();
+    this.candles = opts.candles ?? null;
+    this.historyGapMs = opts.historyGapMs ?? HISTORY_GAP_MS;
     this.now = opts.now ?? (() => Date.now());
     this.log = opts.log ?? ((line) => console.warn(line));
     this.dexes = [...new Set(markets.map((m) => dexOf(m.coin)))];
     const symbols = markets.map((m): [number, string] => [m.feed, symbolOf(m)]);
     this.mock = new MockPro({ signerKey: key, clock: () => this.now() / 1000, addEth: false, symbols });
-    // The archive starts with the service: a second before it has no price to answer with.
-    this.mock.prune(BigInt(Math.floor(this.now())) * 1000n);
+    // The archive starts with the service: a second before it has no price to answer with until
+    // loadHistory reaches it back.
+    this.startedMs = Math.floor(this.now());
+    this.mock.prune(BigInt(this.startedMs) * 1000n);
     for (const m of markets) this.quiet.set(m.feed, "no price yet");
   }
 
@@ -287,7 +413,7 @@ export class PriceSigner {
           try {
             for (const [coin, q] of await this.reader(dex)) quotes.set(coin, q);
           } catch (e) {
-            failed.push(`${dex === "" ? "main dex" : dex}: ${e instanceof Error ? e.message : String(e)}`);
+            failed.push(`${dex === "" ? "main dex" : dex}: ${errorText(e)}`);
           }
         }),
       );
@@ -347,13 +473,68 @@ export class PriceSigner {
     this.quiet.set(feed, why);
   }
 
-  /** Polls now and then every `pollMs` until {@link stop}. */
+  /** Polls now and then every `pollMs` until {@link stop}, and reads the archive's history in the background. */
   start(): Promise<void> {
     if (this.timer === null) this.timer = setInterval(() => void this.poll(), this.pollMs);
+    this.history ??= this.loadHistory();
     return this.poll();
   }
 
+  /** Settles once the history {@link start} began reading is in the archive, or could not be read. */
+  historyLoaded(): Promise<void> {
+    return this.history ?? Promise.resolve();
+  }
+
+  /**
+   * Reach the archive back `historyMs` before the service started with each market's candles, read one
+   * market at a time `historyGapMs` apart so they share Hyperliquid's budget with the polls. A market
+   * whose candles cannot be read is tried again on a later pass; the archive moves only if every
+   * market's history reaches before the start (see {@link MockPro.loadHistory}). Never throws.
+   */
+  private async loadHistory(): Promise<void> {
+    const read = this.candles;
+    if (read === null || this.historyMs === 0) return;
+    const untilMs = this.startedMs;
+    const fromMs = untilMs - this.historyMs;
+    const history = new Map<number, MockHistoryPoint[]>();
+    const errors = new Map<string, string>();
+    let pending = [...this.markets];
+    let asked = false;
+    for (let pass = 0; pass < HISTORY_PASSES && pending.length > 0; pass++) {
+      if (pass > 0) await this.wait(HISTORY_RETRY_GAPS * this.historyGapMs);
+      const failed: SignedMarket[] = [];
+      for (const m of pending) {
+        if (asked) await this.wait(this.historyGapMs);
+        if (this.stopped) return;
+        asked = true;
+        try {
+          history.set(m.feed, historyOf(m, await read(m.coin, historyStart(m, fromMs), untilMs), untilMs));
+          errors.delete(m.coin);
+        } catch (e) {
+          failed.push(m);
+          errors.set(m.coin, errorText(e));
+        }
+      }
+      pending = failed;
+    }
+    const reasons = this.markets
+      .filter((m) => (history.get(m.feed)?.length ?? 0) === 0)
+      .map((m) => `${m.coin}: ${errors.get(m.coin) ?? "no candles"}`);
+    try {
+      if (this.mock.loadHistory(history, BigInt(fromMs) * 1000n) !== null) return;
+    } catch (e) {
+      reasons.push(errorText(e));
+    }
+    this.log(`price-signer: the archive starts with the service, without history: ${reasons.join("; ") || "no candles before the start"}`);
+  }
+
+  /** Resolves after `ms`, holding no process open meanwhile. */
+  private wait(ms: number): Promise<void> {
+    return ms <= 0 ? Promise.resolve() : new Promise((resolve) => setTimeout(resolve, ms).unref());
+  }
+
   stop(): void {
+    this.stopped = true;
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
   }
@@ -418,7 +599,11 @@ export async function servePriceSigner(
   markets: readonly SignedMarket[],
   opts: PriceSignerOptions & { host?: string; port?: number; token?: string | null; hyperliquidUrl?: string } = {},
 ): Promise<void> {
-  const signer = new PriceSigner(signerKey, markets, { ...opts, reader: opts.reader ?? hyperliquidReader(opts.hyperliquidUrl) });
+  const signer = new PriceSigner(signerKey, markets, {
+    ...opts,
+    reader: opts.reader ?? hyperliquidReader(opts.hyperliquidUrl),
+    candles: opts.candles !== undefined ? opts.candles : hyperliquidCandles(opts.hyperliquidUrl),
+  });
   const srv = await startPriceSigner(signer, opts);
   console.log(
     `price-signer on ${srv.server.url} (stream ${srv.server.streamUrl}), signing as ${signer.signer}, ` +

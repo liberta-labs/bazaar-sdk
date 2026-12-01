@@ -298,7 +298,7 @@ mock Pyth Pro on http://127.0.0.1:8787 (stream ws://127.0.0.1:8787/v1/stream), o
 
 ```bash
 PRICE_SIGNER_KEY=0x... bazaar price-signer --market <FEED=COIN[@SCHEDULE]>... \
-  [--host 0.0.0.0] [--port 8787] [--poll-ms 3000] [--retention-hours 60] \
+  [--host 0.0.0.0] [--port 8787] [--poll-ms 3000] [--retention-hours 60] [--history-hours 25] \
   [--key-env PRICE_SIGNER_KEY] [--token-env <NAME>] [--hyperliquid-url https://api.hyperliquid.xyz/info]
 ```
 
@@ -309,6 +309,7 @@ PRICE_SIGNER_KEY=0x... bazaar price-signer --market <FEED=COIN[@SCHEDULE]>... \
 | `--port <port>` | `8787` | the port |
 | `--poll-ms <ms>` | `3000` | milliseconds between reads of Hyperliquid, at least 250. Each read is one request per dex the markets name, weighed against Hyperliquid's per-address request budget |
 | `--retention-hours <hours>` | `60` | hours of one-second history kept for settlements and the price board's 24-hour look-back |
+| `--history-hours <hours>` | `25` | hours the archive reaches back to when the service starts, read from Hyperliquid's one-minute candles; at most `--retention-hours`, 0 for none |
 | `--key-env <NAME>` | `PRICE_SIGNER_KEY` | the environment variable holding the signing key, 0x and 64 hex digits. Read from the environment, never the command line |
 | `--token-env <NAME>` | none | the environment variable holding a token every client must present (the symbols registry needs none) |
 | `--hyperliquid-url <url>` | Hyperliquid's | the info endpoint prices are read from |
@@ -324,6 +325,15 @@ registry and `/health` answer web pages on any origin. A feed is live
 while its schedule is open and Hyperliquid answers; otherwise its updates carry its last price forward
 with the time it went quiet, which every consumer reads as stale. The confidence is half the spread
 between Hyperliquid's impact prices, kept between 1 and 100 basis points of the price.
+
+The archive keeps nothing across a restart. So that a restart does not leave the price board's
+24-hour look-back empty for a day, the service reads each market's one-minute candles when it starts,
+one market every 15 seconds beside its polls, and reaches the archive back `--history-hours` with them
+once every market's are in. `/health` shows the archive's first second as `archiveFrom`. A candle is
+the perpetual's trades, not the reference price signed live: a second before the start carries its
+minute's opening trade, which is close to the price signed live at that second but not equal to it, so
+two updates for one such second, one served before the restart and one after, can differ. Settlements
+with a cutoff before a restart read the rebuilt price.
 
 ```text
 price-signer on http://0.0.0.0:8787 (stream ws://0.0.0.0:8787/v1/stream), signing as 0x..., 7 markets from Hyperliquid every 3000 ms

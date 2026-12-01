@@ -121,6 +121,8 @@ export interface PriceSignerArgs {
   pollMs: number;
   /** hours of one-second history kept */
   retentionHours: number;
+  /** hours the archive reaches back to from Hyperliquid's candles at start, 0 for none */
+  historyHours: number;
   /** the environment variable that holds the signing key */
   keyEnv: string;
   /** the environment variable that holds the token every client must present */
@@ -736,6 +738,9 @@ async function cmdPriceSigner(a: PriceSignerArgs): Promise<void> {
   } catch (e) {
     throw new CliExit(2, c.red(e instanceof Error ? e.message : String(e)));
   }
+  if (a.historyHours > a.retentionHours) {
+    throw new CliExit(2, c.red(`--history-hours ${a.historyHours} reaches back further than the --retention-hours ${a.retentionHours} the archive keeps`));
+  }
   // The key and the token come from the environment, never from the command line, where other users'
   // process listings show them. Neither is quoted in a message.
   const key = (process.env[a.keyEnv] ?? "").trim();
@@ -752,6 +757,7 @@ async function cmdPriceSigner(a: PriceSignerArgs): Promise<void> {
     token,
     pollMs: a.pollMs,
     retentionHours: a.retentionHours,
+    historyHours: a.historyHours,
     hyperliquidUrl: a.hyperliquidUrl,
   });
 }
@@ -969,6 +975,12 @@ export function buildProgram(d: CliDeps, setCode: (code: number) => void): Comma
     .option("--port <port>", "the port to listen on", parsePort, 8787)
     .option("--poll-ms <ms>", "milliseconds between reads of Hyperliquid, each one request per dex in use", parseWhole(250), 3000)
     .option("--retention-hours <hours>", "hours of one-second history kept for settlements and look-backs", parseWhole(1), 60)
+    .option(
+      "--history-hours <hours>",
+      "hours the archive reaches back to at start, from Hyperliquid's one-minute candles (0 for none, at most --retention-hours)",
+      parseWhole(0),
+      25,
+    )
     .option("--key-env <NAME>", "the environment variable holding the signing key (0x and 64 hex digits)", "PRICE_SIGNER_KEY")
     .option("--token-env <NAME>", "the environment variable holding a token every client must present (the symbols registry excepted)")
     .option("--hyperliquid-url <url>", "Hyperliquid's info endpoint", "https://api.hyperliquid.xyz/info")
@@ -981,6 +993,7 @@ export function buildProgram(d: CliDeps, setCode: (code: number) => void): Comma
             port: o.port,
             pollMs: o.pollMs,
             retentionHours: o.retentionHours,
+            historyHours: o.historyHours,
             keyEnv: o.keyEnv,
             hyperliquidUrl: o.hyperliquidUrl,
             ...(o.tokenEnv !== undefined ? { tokenEnv: o.tokenEnv } : {}),

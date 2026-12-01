@@ -229,6 +229,16 @@ export interface MockProOptions {
   token?: string | null;
 }
 
+/** A price a feed had in the past, as {@link MockPro.loadHistory} takes it. */
+export interface MockHistoryPoint {
+  /** From when, in microseconds. */
+  readonly atUs: bigint;
+  /** The price in USD. */
+  readonly usd: number;
+  /** Whether the feed generated the price with every update from then on, or carried it forward, quiet, from then. */
+  readonly live: boolean;
+}
+
 /** What an update is asked to hold. */
 export interface MockUpdateSpec {
   /** The instant it is stamped with, in microseconds. */
@@ -477,6 +487,39 @@ export class MockPro {
     const timestampUs = BigInt(second) * MICROS;
     if (timestampUs > this.nowUs() || timestampUs < this.archiveFromUs) return null;
     return this.update(feeds, { timestampUs, channel: "fixed_rate@1000ms", properties });
+  }
+
+  /**
+   * Reach the archive back before its start with prices the feeds had then: a service that keeps no
+   * record across restarts reads one back from its source. `history` holds each feed's points, oldest
+   * first; those at or after the archive's start are left out, since the archive already answers for
+   * that time. The archive then answers from the latest of `fromUs` and every feed's first point, so
+   * each feed has a price at every second it answers for. A feed the mock serves without points before
+   * the start leaves the archive where it is. Returns the new start in microseconds, or null when it
+   * did not move; nothing changes unless it moves.
+   */
+  loadHistory(history: ReadonlyMap<number, readonly MockHistoryPoint[]>, fromUs: bigint): bigint | null {
+    const start = this.archiveFromUs;
+    let from = fromUs;
+    const loaded = new Map<number, Era[]>();
+    for (const id of new Set([...this.eras.keys(), ...history.keys()])) {
+      const points = (history.get(id) ?? []).filter((p) => p.atUs < start);
+      if (points.length === 0) return null;
+      if (points[0]!.atUs > from) from = points[0]!.atUs;
+      let prev = -1n;
+      loaded.set(
+        id,
+        points.map((p) => {
+          if (p.atUs <= prev) throw new Error(`feed ${id}'s history is not in order of time`);
+          prev = p.atUs;
+          return { atUs: p.atUs, price: mantissa(p.usd), live: p.live };
+        }),
+      );
+    }
+    if (from >= start) return null;
+    for (const [id, eras] of loaded) this.eras.set(id, [...eras, ...(this.eras.get(id) ?? [])]);
+    this.archiveFromUs = from;
+    return from;
   }
 
   /** The first second {@link tick} answers for, in unix seconds: 0 until {@link prune} forgets history. */

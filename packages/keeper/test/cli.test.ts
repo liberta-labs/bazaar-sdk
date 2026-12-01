@@ -306,16 +306,18 @@ describe("argument parsing", () => {
           port: 9000,
           pollMs: 3000,
           retentionHours: 60,
+          historyHours: 25,
           keyEnv: "PRICE_SIGNER_KEY",
           hyperliquidUrl: "https://api.hyperliquid.xyz/info",
         },
       ],
     ]);
-    expect((await parse(["price-signer", "--token-env", "SIGNER_TOKEN", "--poll-ms", "5000"])).calls[0]![1]).toMatchObject({
+    expect((await parse(["price-signer", "--token-env", "SIGNER_TOKEN", "--poll-ms", "5000", "--history-hours", "0"])).calls[0]![1]).toMatchObject({
       tokenEnv: "SIGNER_TOKEN",
       pollMs: 5000,
+      historyHours: 0,
     });
-    for (const argv of [["--poll-ms", "100"], ["--poll-ms", "fast"], ["--retention-hours", "0"], ["--key", "0xabc"]]) {
+    for (const argv of [["--poll-ms", "100"], ["--poll-ms", "fast"], ["--retention-hours", "0"], ["--history-hours", "-1"], ["--key", "0xabc"]]) {
       expect((await parse(["price-signer", ...argv])).code, argv.join(" ")).toBe(2);
     }
   });
@@ -331,6 +333,9 @@ describe("argument parsing", () => {
     expect(bad.err).toContain("expected FEED=COIN[@SCHEDULE]");
     expect((await run(["--market", "1=BTC", "--market", "1=ETH"])).err).toContain("feed 1 is given twice");
     expect((await run([])).err).toContain("give at least one --market");
+    const tooFar = await run(["--market", "1=BTC", "--history-hours", "61"]);
+    expect(tooFar.code).toBe(2);
+    expect(tooFar.err).toContain("--history-hours 61 reaches back further than the --retention-hours 60 the archive keeps");
     delete process.env.MADE_UP_SIGNER_KEY;
     const unset = await run(["--market", "1=BTC", "--key-env", "MADE_UP_SIGNER_KEY"]);
     expect(unset.code).toBe(2);
