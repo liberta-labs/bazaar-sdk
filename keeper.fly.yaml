@@ -14,12 +14,9 @@ rpc:
 engine:
   tickSeconds: 1
 
-# No subgraph while the one SUBGRAPH_URL names (the published subgraph, through the gateway) still
-# indexes the previous factory: a first start then reads this factory's logs from its deployment block.
-# Return to `${SUBGRAPH_URL:-default}` with `apiKey: ${SUBGRAPH_API_KEY:-}` once the published
-# subgraph serves v0.2.0, which indexes this factory.
 subgraph:
-  url: none
+  url: ${SUBGRAPH_URL:-default}
+  apiKey: ${SUBGRAPH_API_KEY:-}
 
 # The testnet's own price signer: Hyperliquid prices, signed with the key this deployment's verifier
 # trusts, served with Pyth Pro's API and no token. The stream brings one update per market per
