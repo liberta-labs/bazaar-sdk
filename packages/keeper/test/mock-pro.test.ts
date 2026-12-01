@@ -353,6 +353,45 @@ describe("mock Pyth Pro", () => {
     expect(got.every((g) => g.signer === SIGNER)).toBe(true);
   });
 
+  it("signs an update once for every client asking for it, and a changed price afresh", async () => {
+    const spec = () => ({ timestampUs: BigInt(T0) * US, asOfUs: BigInt(Math.floor(now * 1e6)), channel: "fixed_rate@1000ms" as const });
+    const [a, b] = await Promise.all([mock.update([FEED], spec()), mock.update([FEED], spec())]);
+    expect(b.blob).toBe(a.blob);
+    expect((await mock.update([FEED], spec())).blob).toBe(a.blob);
+    // Anything the payload says differently is another update: here the price, set within the same second.
+    mock.setPrice(FEED, 61_000);
+    const changed = await mock.update([FEED], spec());
+    expect(changed.blob).not.toBe(a.blob);
+    const parsed = await lazer.parseUpdate(changed.blob);
+    expect([parsed.signer, parsed.timestampUs, parsed.feeds[0]!.price]).toEqual([SIGNER, BigInt(T0) * US, 6_100_000_000_000n]);
+  });
+
+  it("sends each interval's update as the interval starts, however late in one the client subscribed", async () => {
+    const live = new MockPro({ prices: { [FEED]: 60_000 } }); // this machine's clock
+    const server = await startMockPro(live, { port: 0 });
+    try {
+      // Subscribe 0.7 s into a second: a timer counted from the subscription would send every update that late.
+      await new Promise((r) => setTimeout(r, 1000 - (Date.now() % 1000) + 700));
+      const ws = new WebSocket(server.streamUrl);
+      const ages: number[] = [];
+      await new Promise<void>((resolve, reject) => {
+        ws.on("open", () => ws.send(JSON.stringify({ type: "subscribe", subscriptionId: 1, ...ask, channel: "fixed_rate@1000ms" })));
+        ws.on("message", (d) => {
+          const m = JSON.parse(String(d)) as { type: string; parsed?: { timestampUs: string } };
+          if (m.type !== "streamUpdated") return;
+          ages.push(Date.now() - Number(BigInt(m.parsed!.timestampUs) / 1000n));
+          if (ages.length === 3) resolve();
+        });
+        ws.on("error", reject);
+      });
+      ws.terminate();
+      // The first goes at once, its second already under way; the two after it as their seconds start.
+      expect(ages.slice(1).every((age) => age < 300)).toBe(true);
+    } finally {
+      await server.close();
+    }
+  }, 10_000);
+
   it("tells a subscription which feeds it left out, and refuses one with none it serves", async () => {
     const notices: string[] = [];
     const pro = client();

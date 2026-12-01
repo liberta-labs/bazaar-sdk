@@ -70,6 +70,17 @@ const INTERVAL_US: Readonly<Record<Channel, bigint>> = {
 const MAX_BODY = 1024 * 1024;
 /** The most subscriptions one stream connection holds at once. */
 const MAX_SUBSCRIPTIONS = 255;
+/**
+ * Signed updates kept for reuse, by payload. Each stream connection asks for its own copy of every
+ * interval's update, so without reuse a server with several clients on the same feeds signs the same
+ * payload once per client per interval, which a shared CPU cannot keep up with.
+ */
+const SIGNED_KEPT = 512;
+/**
+ * Milliseconds past an interval's start that a stream's timer fires at. A timer that fired at the
+ * start itself could read the clock a moment before it and stamp the previous interval again.
+ */
+const TICK_SLACK_MS = 2;
 
 type Property = (typeof PRO_PROPERTIES)[number];
 
@@ -275,6 +286,12 @@ export class MockPro {
   private readonly confidences = new Map<number, bigint>();
   /** The first instant {@link tick} answers for, in microseconds: zero until {@link prune} forgets history. */
   private archiveFromUs = 0n;
+  /**
+   * Signatures by the payload they sign, oldest first, at most {@link SIGNED_KEPT}. A payload holds
+   * everything an update says (stamp, channel, feeds, prices, properties), so one signed already is
+   * reused only for an identical update: every client subscribed to the same feeds shares an interval's.
+   */
+  private readonly signed = new Map<Hex, Promise<Hex>>();
 
   constructor(opts: MockProOptions = {}) {
     const rpc = opts.rpc ?? null;
@@ -427,8 +444,21 @@ export class MockPro {
       ...(has("confidence") ? { confidence: s.confidence } : {}),
       ...(has("feedUpdateTimestamp") ? { feedUpdateTimestamp: s.generatedUs } : {}),
     }));
-    const blob = await lazer.buildUpdate({ timestampUs: spec.timestampUs, channel, feeds: payload }, this.signerKey);
+    const blob = await this.sign(lazer.encodePayload({ timestampUs: spec.timestampUs, channel, feeds: payload }));
     return { blob, timestampUs: spec.timestampUs, channel, feeds: states };
+  }
+
+  /** `payload` signed with the mock's key, reusing the signature of an identical payload signed lately. */
+  private sign(payload: Hex): Promise<Hex> {
+    let blob = this.signed.get(payload);
+    if (blob === undefined) {
+      blob = lazer.signPayload(payload, this.signerKey);
+      this.signed.set(payload, blob);
+      // A signing that fails is not kept: the next request for the payload signs it afresh.
+      blob.catch(() => this.signed.delete(payload));
+      if (this.signed.size > SIGNED_KEPT) this.signed.delete(this.signed.keys().next().value!);
+    }
+    return blob;
   }
 
   /** The newest update `channel` has issued by the clock's time: stamped on the channel's last interval. */
@@ -782,9 +812,13 @@ async function handle(mock: MockPro, req: IncomingMessage, res: ServerResponse, 
   return json(res, 404, { error: "not found" });
 }
 
-/** One stream connection: a timer per subscription, each sending an update at once and then one per interval of its channel. */
+/**
+ * One stream connection: a timer per subscription, each sending an update at once and then one as each
+ * interval of its channel starts.
+ */
 function serveStream(mock: MockPro, socket: WebSocket, open: Set<() => void>): void {
-  const timers = new Map<number, ReturnType<typeof setInterval>>();
+  /** Each subscription's timer, as the function that cancels it. */
+  const timers = new Map<number, () => void>();
   let closed = false;
   const say = (obj: unknown) => {
     if (!closed && socket.readyState === socket.OPEN) socket.send(JSON.stringify(obj));
@@ -792,7 +826,7 @@ function serveStream(mock: MockPro, socket: WebSocket, open: Set<() => void>): v
   const stop = () => {
     if (closed) return;
     closed = true;
-    for (const t of timers.values()) clearInterval(t);
+    for (const cancel of timers.values()) cancel();
     timers.clear();
     open.delete(stop);
     // At once, without a closing handshake: a server that is shutting down must not wait on its clients.
@@ -803,9 +837,9 @@ function serveStream(mock: MockPro, socket: WebSocket, open: Set<() => void>): v
   socket.on("error", stop);
 
   const subscribe = (subscriptionId: number, q: Query): void => {
-    const old = timers.get(subscriptionId);
-    if (old !== undefined) clearInterval(old);
+    timers.get(subscriptionId)?.();
     const interval = INTERVAL_US[q.channel];
+    const intervalMs = Number(interval / 1000n);
     let last = -1n;
     let busy = false;
     const send = async (): Promise<void> => {
@@ -826,7 +860,27 @@ function serveStream(mock: MockPro, socket: WebSocket, open: Set<() => void>): v
         busy = false;
       }
     };
-    timers.set(subscriptionId, setInterval(() => void send(), Number(interval / 1000n)));
+    // Each tick is aimed at the start of the next interval on the mock's clock. An update then leaves as
+    // the instant it is stamped with begins, as Pyth's do: a timer counted from the subscription instead
+    // would send every update late by the same fraction of an interval, up to all of it, and a client
+    // allowing a call a few seconds from its price's stamp would lose that much of them. The clients of
+    // one set of feeds also ask for an interval's update together, so they share its signature.
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const tick = () => {
+      const nowMs = Number(mock.nowUs() / 1000n);
+      timer = setTimeout(
+        () => {
+          tick();
+          void send();
+        },
+        intervalMs - (nowMs % intervalMs) + TICK_SLACK_MS,
+      );
+    };
+    timers.set(subscriptionId, () => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+    });
+    tick();
     void send();
   };
 
@@ -842,8 +896,7 @@ function serveStream(mock: MockPro, socket: WebSocket, open: Set<() => void>): v
     const subscriptionId = msg.subscriptionId;
     if (typeof subscriptionId !== "number" || !Number.isInteger(subscriptionId)) return say({ type: "error", error: "'subscriptionId' must be a whole number" });
     if (msg.type === "unsubscribe") {
-      const t = timers.get(subscriptionId);
-      if (t !== undefined) clearInterval(t);
+      timers.get(subscriptionId)?.();
       timers.delete(subscriptionId);
       return say({ type: "unsubscribed", subscriptionId });
     }
