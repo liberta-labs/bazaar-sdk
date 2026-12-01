@@ -489,11 +489,19 @@ export class MockPro {
 
 // ---- the server ----
 
-function json(res: ServerResponse, code: number, obj: unknown): void {
+function json(res: ServerResponse, code: number, obj: unknown, headers: Readonly<Record<string, string>> = {}): void {
   const data = JSON.stringify(obj);
-  res.writeHead(code, { "content-type": "application/json", "content-length": Buffer.byteLength(data) });
+  res.writeHead(code, { "content-type": "application/json", "content-length": Buffer.byteLength(data), ...headers });
   res.end(data);
 }
+
+/**
+ * The read-only routes a web page on any origin may read, as it may read Pyth's own registry: the
+ * symbols registry, and /health. Neither carries a price a call could use or anything secret; the price
+ * controls and the stream keep their own origin checks.
+ */
+const OPEN_PATHS: ReadonlySet<string> = new Set(["/v1/symbols", "/health"]);
+const ANY_ORIGIN = { "access-control-allow-origin": "*" } as const;
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -688,8 +696,13 @@ interface Serving {
 async function handle(mock: MockPro, req: IncomingMessage, res: ServerResponse, s: Serving): Promise<void> {
   const u = new URL(req.url ?? "/", "http://mock");
   const path = u.pathname.replace(/\/+$/, "");
+  if (req.method === "OPTIONS" && OPEN_PATHS.has(path)) {
+    res.writeHead(204, { ...ANY_ORIGIN, "access-control-allow-methods": "GET", "access-control-max-age": "86400" });
+    res.end();
+    return;
+  }
   if (req.method === "GET") {
-    if (path === "/health" && s.health !== null) return json(res, 200, s.health());
+    if (path === "/health" && s.health !== null) return json(res, 200, s.health(), ANY_ORIGIN);
     if (path === "/mock/price" && s.controls) return authorized(mock, req) ? json(res, 200, mock.prices()) : json(res, 401, { error: UNAUTHORIZED });
     if (path === "/v1/symbols") {
       // The registry needs no token, as Pyth's needs none.
@@ -699,6 +712,7 @@ async function handle(mock: MockPro, req: IncomingMessage, res: ServerResponse, 
         res,
         200,
         mock.registry().filter((s) => (!text || String(s.symbol).toLowerCase().includes(text)) && (!type || s.asset_type === type)),
+        ANY_ORIGIN,
       );
     }
     return json(res, 404, { error: "not found" });

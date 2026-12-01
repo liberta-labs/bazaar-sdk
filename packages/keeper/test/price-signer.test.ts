@@ -197,6 +197,18 @@ describe("the price signer", () => {
     expect(health.feeds.map((f) => f.live)).toEqual([true, true]);
     // A public service: no price controls.
     expect((await fetch(`${srv!.server.url}/mock/price`)).status).toBe(404);
+    // Web pages on any origin may read the registry and /health, as they read Pyth's registry.
+    const origin = { origin: "https://app.example" };
+    for (const path of ["/v1/symbols", "/health"]) {
+      const r = await fetch(`${srv!.server.url}${path}`, { headers: origin });
+      expect(r.headers.get("access-control-allow-origin"), path).toBe("*");
+      const pre = await fetch(`${srv!.server.url}${path}`, { method: "OPTIONS", headers: { ...origin, "access-control-request-method": "GET" } });
+      expect(pre.status, path).toBe(204);
+      expect(pre.headers.get("access-control-allow-origin"), path).toBe("*");
+    }
+    // A request for a price is no open route.
+    const latest = await fetch(`${srv!.server.url}/v1/latest_price`, { method: "OPTIONS", headers: origin });
+    expect(latest.headers.get("access-control-allow-origin")).toBeNull();
   });
 
   it("carries a US stock's last price forward, generated when its session closed, until Sunday evening", async () => {
