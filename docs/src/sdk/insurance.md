@@ -106,9 +106,9 @@ update is attached.
 
 ## Leaving the Fund
 
-An exit on a live market takes three transactions, spread over at least 13 days:
+An exit on a live market takes three transactions, spread over at least 14 days:
 
-1. **Request** (`requestInsuranceWithdrawal`): starts a 13-day cooldown. Moves no USDC.
+1. **Request** (`requestInsuranceWithdrawal`): starts a 14-day cooldown. Moves no USDC.
 2. **Lock** (the first `executeInsuranceWithdrawal` in the window): once the cooldown ends, an
    execution window opens: 2 days on a market that trades around the clock, 4 days on a market with
    trading hours. The first execute call in it records what the requested shares are worth and pays
@@ -122,7 +122,7 @@ On a terminated market the request is followed by a single execute call that pay
 
 | Constant | Value | Meaning |
 |---|---|---|
-| `INSURANCE_WITHDRAWAL_COOLDOWN` | 13 days | From the request to the window. |
+| `INSURANCE_WITHDRAWAL_COOLDOWN` | 14 days | From the request to the window. |
 | `INSURANCE_WITHDRAWAL_WINDOW_CONTINUOUS` | 2 days | The window on a 24/7 market. |
 | `INSURANCE_WITHDRAWAL_WINDOW_SESSION` | 4 days | The window on a market with trading hours. |
 | `INSURANCE_WITHDRAWAL_CLAIM_DELAY` | 300 s | From the lock (and from the last 2% jump) to the paying call. |
@@ -289,7 +289,7 @@ an LP is most likely to see in a simulation:
 
 | Error | Meaning |
 |---|---|
-| `InsuranceVaultLib__CooldownNotElapsed` | The 13-day cooldown has not ended. |
+| `InsuranceVaultLib__CooldownNotElapsed` | The 14-day cooldown has not ended. |
 | `InsuranceVaultLib__ClaimNotOpen` | Locked; the paying call opens at `claimOpensTs`. |
 | `InsuranceVaultLib__LockTooLate` | The claim a lock would open could only open after the window closes. Request again. |
 | `InsuranceVaultLib__WithdrawalWindowExpired` | The window closed. Request again. |

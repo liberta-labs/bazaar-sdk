@@ -109,6 +109,25 @@ export const bazaarPairLensAbi = [
   },
   {
     "type": "function",
+    "name": "bestEffortCancelId",
+    "inputs": [
+      {
+        "name": "orderId",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "pure"
+  },
+  {
+    "type": "function",
     "name": "checkBucketSolvency",
     "inputs": [
       {

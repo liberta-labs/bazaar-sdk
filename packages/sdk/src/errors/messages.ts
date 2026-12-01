@@ -158,7 +158,6 @@ export const USER_MESSAGES: Readonly<Record<string, Message>> = {
   BazaarPair__OnlyUma: "Only Bazaar's termination contract can do this.",
   BazaarPair__PairScheduledForTermination: LIMBO,
   BazaarPair__RelayerFeeExceedsDeposit: "The relayer's fee is as large as the deposit. Deposit more, or send the transaction yourself.",
-  BazaarPair__RequestorIsNotOrderOwner: "You can only cancel your own orders.",
   BazaarPair__SeedBelowMinimum: "A new market needs at least $3,000 of insurance seed.",
   BazaarPair__SweepWindowActive:
     "This market's final price is fixed and its positions are being settled. Withdrawals, deposits and trading wait until settlement is finalized, within 14 days of the price being fixed.",
@@ -217,7 +216,7 @@ export const USER_MESSAGES: Readonly<Record<string, Message>> = {
   InsuranceVaultLib__AdlBlocking:
     "Insurance deposits and withdrawals are paused while the fund's losses on liquidated positions exceed what it can spare (auto-deleveraging is due or running). Try again once that clears.",
   InsuranceVaultLib__ClaimNotOpen: (a) => `Your insurance withdrawal is locked in; the payout opens ${when(a.claimOpensTs)}.`,
-  InsuranceVaultLib__CooldownNotElapsed: "An insurance withdrawal can be executed 13 days after it was requested. Try again then.",
+  InsuranceVaultLib__CooldownNotElapsed: "An insurance withdrawal can be executed 14 days after it was requested. Try again then.",
   InsuranceVaultLib__DepositAboveMaximum: (a) => `That deposit is larger than the ${usd(a.maximum)} maximum.`,
   InsuranceVaultLib__DepositBelowMinimum: (a) => `Insurance deposits must be at least ${usd(a.minimum)}.`,
   InsuranceVaultLib__DepositTooSmall: "That deposit is too small to buy any insurance shares. Deposit more.",
@@ -226,7 +225,7 @@ export const USER_MESSAGES: Readonly<Record<string, Message>> = {
     "All of the insurance fund is committed to positions taken over in liquidations, so its shares cannot be priced right now. Try again once those are sold.",
   InsuranceVaultLib__LockTooLate: (a) =>
     `Your withdrawal window closes ${when(a.windowEndTs)}, before the payout could open (${when(a.claimOpensTs)}). File a new withdrawal request.`,
-  InsuranceVaultLib__NoWithdrawalRequest: "Request an insurance withdrawal first; it can be executed after a 13-day cooldown.",
+  InsuranceVaultLib__NoWithdrawalRequest: "Request an insurance withdrawal first; it can be executed after a 14-day cooldown.",
   InsuranceVaultLib__PairScheduledForTermination: (a) =>
     `This market closes ${when(a.scheduledTs)}; insurance deposits and withdrawals are paused until it has settled.`,
   InsuranceVaultLib__PairTerminated: "This market has been wound down and takes no new insurance deposits.",
@@ -258,7 +257,7 @@ export const USER_MESSAGES: Readonly<Record<string, Message>> = {
   ECDSAInvalidSignature: SIGN_AGAIN,
   ECDSAInvalidSignatureLength: SIGN_AGAIN,
   ECDSAInvalidSignatureS: SIGN_AGAIN,
-  MetaTx__DeadlineTooFar: "The signature's deadline is too far ahead: it may be at most 10 seconds away. Sign again just before sending.",
+  MetaTx__DeadlineTooFar: "The signature's deadline is too far ahead: it lies further past the chain's time than the pair allows. Sign again just before sending.",
   MetaTx__ExpiredDeadline: "The signature expired before the transaction landed. Sign again and send right away.",
   MetaTx__InvalidNonce: (a) => `This signature was already used or is out of order (the next nonce is ${big(a.expected)}). Sign the request again.`,
   MetaTx__InvalidSignature: SIGN_AGAIN,

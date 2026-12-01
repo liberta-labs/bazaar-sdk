@@ -63,8 +63,12 @@ import {
 export const MIN_DEPLOYMENT_AMOUNT = 4_000n * BAZAAR_SCALE;
 /** The listing bond's floor (USDC units); the bond posted is `requiredDeploymentBond()`, which tracks UMA's minimum upward. */
 export const DEPLOYMENT_BOND_USDC = 1_000n * 10n ** 6n;
-/** UMA liveness of a listing (seconds). */
-export const DEPLOYMENT_LIVENESS = 48 * 3_600;
+/**
+ * UMA liveness of a listing (seconds) in the current contracts. A factory deployed from an earlier
+ * release can differ, so the listing reads and `proposePairDeployment` use the value the factory
+ * reports (also in `deploymentConstants`), not this one.
+ */
+export const DEPLOYMENT_LIVENESS = 24 * 3_600;
 /** Extra wait before a disputed listing that cannot settle may be released (seconds). */
 export const DVM_DISPUTE_GRACE = 14 * 86_400;
 /** Least insurance seed a pair is deployed with (BAZAAR precision): what remains of `totalAmount` after the bond. */
@@ -295,10 +299,11 @@ export interface DeploymentProposalInfo {
   readonly releaseOpensAt: number;
 }
 
-function toDeployment(id: Hex, r: Record<string, unknown>, disputed: boolean, now: number): DeploymentProposalInfo | null {
+/** `liveness` is the factory's own DEPLOYMENT_LIVENESS, read with the record. */
+function toDeployment(id: Hex, r: Record<string, unknown>, disputed: boolean, liveness: number, now: number): DeploymentProposalInfo | null {
   if ((r.deployer as Address) === ZERO_ADDRESS) return null;
   const proposalTs = Number(r.proposalTs as bigint);
-  const livenessEndsAt = proposalTs + DEPLOYMENT_LIVENESS;
+  const livenessEndsAt = proposalTs + liveness;
   const resolved = r.resolved as boolean;
   const deployed = r.deployed as boolean;
   const status: DeploymentStatus = resolved ? (deployed ? "deployed" : "notDeployed") : disputed ? "disputed" : now < livenessEndsAt ? "inReview" : "settleable";
@@ -324,14 +329,15 @@ function toDeployment(id: Hex, r: Record<string, unknown>, disputed: boolean, no
 /** A listing proposal by its UMA assertion id, or null when the factory has none. */
 export async function deploymentProposal(ctx: BazaarContext, assertionId: Hex): Promise<DeploymentProposalInfo | null> {
   const id = asBytes32("assertionId", assertionId);
-  const [[r, disputed], now] = await Promise.all([
+  const [[r, disputed, liveness], now] = await Promise.all([
     readMany(ctx, [
       { to: ctx.factory, codec: F(), fn: "getDeploymentProposal", args: [id] },
       { to: ctx.factory, codec: F(), fn: "deploymentDisputed", args: [id] },
+      { to: ctx.factory, codec: F(), fn: "DEPLOYMENT_LIVENESS" },
     ]),
     chainNow(ctx),
   ]);
-  return toDeployment(id, r as Record<string, unknown>, disputed as boolean, now);
+  return toDeployment(id, r as Record<string, unknown>, disputed as boolean, Number(liveness as bigint), now);
 }
 
 /** The raw Pyth Pro feed a listing prices: the feed itself, or a composite's base leg (the key one-market-per-asset is enforced on). */
@@ -445,12 +451,14 @@ export async function openListings(ctx: BazaarContext, search: ListingSearch = {
     readMany(ctx, [
       ...list.map((id) => ({ to: ctx.factory, codec: F(), fn: "getDeploymentProposal", args: [id] })),
       ...list.map((id) => ({ to: ctx.factory, codec: F(), fn: "deploymentDisputed", args: [id] })),
+      { to: ctx.factory, codec: F(), fn: "DEPLOYMENT_LIVENESS" },
     ]),
     chainNow(ctx),
   ]);
+  const liveness = Number(res[2 * list.length] as bigint);
   const listings: DeploymentProposalInfo[] = [];
   list.forEach((id, i) => {
-    const info = toDeployment(id, res[i] as Record<string, unknown>, res[list.length + i] as boolean, now);
+    const info = toDeployment(id, res[i] as Record<string, unknown>, res[list.length + i] as boolean, liveness, now);
     if (info && !info.resolved) listings.push(info);
   });
   listings.sort((a, b) => a.proposalTs - b.proposalTs || (a.assertionId < b.assertionId ? -1 : 1));
@@ -470,8 +478,8 @@ export async function seedRefundOwed(ctx: BazaarContext, account: Address): Prom
  * Propose listing a market. The factory pulls `totalAmount` (floored to whole micro-USDC) from the
  * caller with `transferFrom` (one USDC approval for the factory, returned in `approvals` when the
  * allowance is short), posts the bond (`requiredDeploymentBond()`) to UMA with the caller as
- * asserter, and escrows the rest as the insurance seed. After 48 hours undisputed, anyone may settle
- * it: the pair is deployed with the seed as its insurance fund (the caller receives it as insurance
+ * asserter, and escrows the rest as the insurance seed. Once the factory's liveness (`DEPLOYMENT_LIVENESS`)
+ * passes undisputed, anyone may settle it: the pair is deployed with the seed as its insurance fund (the caller receives it as insurance
  * shares) and UMA returns the bond. If a dispute is upheld (by UMA's voters, or on a testnet by the
  * stand-in oracle's owner), the bond goes to the disputer and the seed is credited back for `claimSeedRefund`; the same credit follows a voided or
  * released listing.
@@ -530,11 +538,13 @@ export async function proposePairDeployment(
       { to: ctx.factory, codec: F(), fn: "pairAddressById", args: [baseFeedId] },
       { to: ctx.factory, codec: F(), fn: "pairAddressByBaseFeed", args: [raw] },
       { to: ctx.factory, codec: F(), fn: "pendingDeploymentByBaseFeed", args: [raw] },
+      { to: ctx.factory, codec: F(), fn: "DEPLOYMENT_LIVENESS" },
     ]),
     registryEntries(ctx, legs, args.registry),
     disputeRuler(ctx),
   ]);
-  const [bond, live, existing, holder, pendingId] = r as [bigint, boolean, Address, Address, Hex];
+  const [bond, live, existing, holder, pendingId, livenessRead] = r as [bigint, boolean, Address, Address, Hex, bigint];
+  const liveness = Number(livenessRead);
   const registryNotes: string[] = [];
   const legFeeds: (ProSymbol | null)[] = legs.map(() => null);
   if (registry === "unread") {
@@ -607,8 +617,8 @@ export async function proposePairDeployment(
   ]);
   if (args.totalAmount % USDC_TO_BAZAAR !== 0n) notes.push("The amount is floored to whole micro-USDC: the factory pulls only that.");
   notes.push(
-    `UMA's liveness is ${durationText(DEPLOYMENT_LIVENESS)}: anyone may dispute the listing until ${timeText(now + DEPLOYMENT_LIVENESS)} (from submission). Undisputed, anyone can then settle it to deploy the market.`,
-    `On deployment you receive ${sharesText(seedUsdc * USDC_TO_BAZAAR)} insurance shares for the seed; they redeem like any insurer's, after the 13-day withdrawal cooldown.`,
+    `UMA's liveness is ${durationText(liveness)}: anyone may dispute the listing until ${timeText(now + liveness)} (from submission). Undisputed, anyone can then settle it to deploy the market.`,
+    `On deployment you receive ${sharesText(seedUsdc * USDC_TO_BAZAAR)} insurance shares for the seed; they redeem like any insurer's, after the 14-day withdrawal cooldown.`,
     ...registryNotes,
     ...warnings,
   );

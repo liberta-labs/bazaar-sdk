@@ -204,7 +204,7 @@ Detect this before you offer a gasless flow, or catch the `SigningError` and fal
 A relayer receives signed requests from the network, so it treats every field as untrusted.
 `relay.parseRelayed` checks the body's types and shapes and canonicalizes the signature;
 `relay.verifyRelayed` checks the pair, the chain id, that the signature recovers to the signer over
-exactly these fields, the deadline (ahead, and no more than 10 seconds out by chain time), the nonce,
+exactly these fields, the deadline (ahead, and no more than 30 seconds out by chain time), the nonce,
 the fee cap and the action's own bounds, and the permit (as a warning: the pair executes a permit
 best-effort and falls back to the existing allowance). Submit only a request whose check is `ok`, and
 submit it at once: the deadline is seconds away. `relay.encodeRelayed` attaches a fresh price update

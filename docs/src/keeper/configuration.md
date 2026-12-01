@@ -51,7 +51,7 @@ Three YAML details matter here:
 | Preset | Chain id | Sequencer endpoint (`rpc.send: sequencer`) | Official factory |
 |---|---|---|---|
 | `arbitrum-one` | 42161 | `https://arb1-sequencer.arbitrum.io/rpc` | not yet |
-| `arbitrum-sepolia` | 421614 | none | `0x9f077B7D49EE7B451ae0858e391dC6960F144612`, from block 328418565 |
+| `arbitrum-sepolia` | 421614 | none | `0x76eE437E1EB1f1BfbfADF9A9D182a90f0B4B367f`, from block 333847242 |
 | `anvil` | 31337 | none | never (a local chain) |
 
 The keeper reads everything else from the factory: the lens, the terminator, the oracle, USDC, every

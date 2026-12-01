@@ -11,7 +11,7 @@ const eth = await bz.markets.getMarket("ETH/USD");
 const show = (text: string) => console.log(text);
 
 // ANCHOR: submit
-/** POST a signed request to the relayer at once: it is valid for at most 10 seconds. */
+/** POST a signed request to the relayer at once: it is valid for at most 30 seconds. */
 async function submit(req: relay.RelayedRequest): Promise<Hex> {
   const res = await fetch(RELAYER_URL, {
     method: "POST",

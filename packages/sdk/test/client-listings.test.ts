@@ -209,6 +209,12 @@ describe("proposePairDeployment", () => {
     expect(c.notes.join(" ")).toMatch(/3,000 shares/);
   });
 
+  it("quotes the liveness the factory reports, not the SDK's own constant", async () => {
+    // The scene's factory answers 48 hours; the SDK's constant is 24.
+    const c = await proposePairDeployment(s.ctx, args());
+    expect(c.notes.join(" ")).toMatch(/UMA's liveness is 2 days: anyone may dispute the listing until/);
+  });
+
   it("floors to whole micro-USDC and skips a covered approval", async () => {
     s.st.allowance = 5_000n * USDC;
     const c = await proposePairDeployment(s.ctx, args({ totalAmount: 4_000n * E18 + 5n }));
@@ -254,7 +260,7 @@ describe("proposePairDeployment", () => {
     }
     // only the factory (its UMA oracle too, to word who rules on a dispute), the oracle's composite registry and the token are read
     expect(new Set(s.fake.calls.map((c) => c.fn))).toEqual(
-      new Set(["composites", "requiredDeploymentBond", "umaIdentifierIsLive", "pairAddressById", "pairAddressByBaseFeed", "pendingDeploymentByBaseFeed", "oo", "allowance", "balanceOf"]),
+      new Set(["composites", "requiredDeploymentBond", "umaIdentifierIsLive", "pairAddressById", "pairAddressByBaseFeed", "pendingDeploymentByBaseFeed", "DEPLOYMENT_LIVENESS", "oo", "allowance", "balanceOf"]),
     );
     expect(byHex.legFeeds).toEqual([null]); // no registry at hand: not checked, and nothing said
     expect(byHex.notes.join(" ")).not.toMatch(/registry/);
@@ -577,6 +583,14 @@ describe("openListings", () => {
       [disputed, "disputed"],
       [inReview, "inReview"],
     ]);
+  });
+
+  it("times each listing by the liveness the factory reports", async () => {
+    // Proposed 30 hours ago: still in review under the scene factory's 48 hours, past the SDK's own 24.
+    const { ctx, st } = scene();
+    st.proposals.set(b32(0xa1), proposal({ proposalTs: BigInt(NOW - 30 * H) }));
+    const [l] = (await openListings(ctx, { ids: [b32(0xa1)] })).listings;
+    expect([l!.status, l!.livenessEndsAt]).toEqual(["inReview", NOW - 30 * H + 48 * H]);
   });
 
   it("reads the ids it is given, drops ids the factory does not know, and finds nothing with no source", async () => {

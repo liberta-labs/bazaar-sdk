@@ -11,7 +11,7 @@ Three flows make assertions:
 
 | Flow | Made by | Bond floor | Liveness | Page |
 |---|---|---|---|---|
-| Listing a market | the factory | 1,000 USDC | 48 hours | [Listing Markets](listings.md) |
+| Listing a market | the factory | 1,000 USDC | 24 hours | [Listing Markets](listings.md) |
 | Upgrading the UMA identifier | the factory | 5,000 USDC | 2 days | [Identifier Upgrades](#identifier-upgrades), below |
 | Terminating a market | the terminator | 1,000 USDC | see the termination page | [Termination & Settlement](termination.md) |
 

@@ -163,11 +163,11 @@ describe("fees, deadlines and signatures", () => {
     expect(() => floorRelayerFee(-1n)).toThrow(InputError);
   });
 
-  it("stamps deadlines from chain time, at most 10 s out", async () => {
+  it("stamps deadlines from chain time, at most 30 s out", async () => {
     const { fake, ctx } = fakeContext();
-    expect(await chainDeadline(ctx)).toBe(fake.timestamp + 10);
+    expect(await chainDeadline(ctx)).toBe(fake.timestamp + 30);
     expect(await chainDeadline(ctx, 4)).toBe(fake.timestamp + 4);
-    await expect(chainDeadline(ctx, 11)).rejects.toThrow(InputError);
+    await expect(chainDeadline(ctx, 31)).rejects.toThrow(InputError);
   });
 
   it("never stamps past the deployment's own window", async () => {
@@ -216,7 +216,7 @@ describe("verifyTypehashes", () => {
       nameHash: keccak256(toBytes("BazaarPair")),
       versionHash: keccak256(toBytes("1")),
       maxRelayerFee: E18,
-      maxDeadlineWindow: 10n,
+      maxDeadlineWindow: 30n,
     });
     fake.pair("DOMAIN_SEPARATOR", domainSeparator(fake.chainId, PAIR));
     return ctx;
@@ -290,7 +290,7 @@ describe("signRelayed / verifyRelayed / encodeRelayed", () => {
     fake.usdc("allowance", 100_249_999n); // one micro-USDC short of deposit + fee
     fake.pair("metaTxNonces", 3n);
     const req = await signRelayed(ctx, { action: "depositCollateral", amount: 100n * E18 + 5n }, { wallet: fake, signer: alice.address, pair: PAIR, relayerFee: 25n * 10n ** 16n + 7n, permit: true });
-    expect(req).toMatchObject({ action: "depositCollateral", amount: 100n * E18, pair: PAIR, chainId: 42161, signer: alice.address, nonce: 3n, deadline: fake.timestamp + 10, relayerFee: 25n * 10n ** 16n });
+    expect(req).toMatchObject({ action: "depositCollateral", amount: 100n * E18, pair: PAIR, chainId: 42161, signer: alice.address, nonce: 3n, deadline: fake.timestamp + 30, relayerFee: 25n * 10n ** 16n });
     const signs = fake.requests.filter((r) => r.method === "eth_signTypedData_v4").map((r) => JSON.parse(r.params[1] as string).primaryType);
     expect(signs).toEqual(["Permit", "DepositCollateral"]);
     const p = decodePermitData(req.permitData);
@@ -302,10 +302,10 @@ describe("signRelayed / verifyRelayed / encodeRelayed", () => {
     expect(await recoverTypedDataAddress({ ...typedDataFor(42161, PAIR, req, req), signature: req.signature } as never)).toBe(alice.address);
 
     const check = await verifyRelayed(ctx, req);
-    expect(check).toMatchObject({ ok: true, signer: alice.address, problems: [], warnings: [], secondsLeft: 10 });
+    expect(check).toMatchObject({ ok: true, signer: alice.address, problems: [], warnings: [], secondsLeft: 30 });
 
     const call = await encodeRelayed(ctx, req, { relayer: bob.address });
-    expect(decodeFunctionData({ abi: pairAbi, data: call.data }).args).toEqual([100n * E18, 3n, BigInt(fake.timestamp + 10), 25n * 10n ** 16n, req.signature, req.permitData]);
+    expect(decodeFunctionData({ abi: pairAbi, data: call.data }).args).toEqual([100n * E18, 3n, BigInt(fake.timestamp + 30), 25n * 10n ** 16n, req.signature, req.permitData]);
     expect(call).toMatchObject({ action: "depositCollateral", to: PAIR, value: 0n, from: bob.address, pullsUsdc: 100n * E18 + 25n * 10n ** 16n });
   });
 
@@ -330,7 +330,7 @@ describe("signRelayed / verifyRelayed / encodeRelayed", () => {
     fake.pair("metaTxNonces", 4n);
     expect((await verifyRelayed(ctx, req)).problems.map((p) => p.message)).toEqual([expect.stringMatching(/already used/)]);
     fake.pair("metaTxNonces", 3n);
-    fake.timestamp += 11;
+    fake.timestamp += 31;
     const late = await verifyRelayed(ctx, req);
     expect(late.problems.map((p) => p.field)).toEqual(["deadline"]);
     expect(late.secondsLeft).toBe(-1);
@@ -380,7 +380,7 @@ describe("signRelayed / verifyRelayed / encodeRelayed", () => {
     expect((await signRelayed(ctx, { action: "depositCollateral", amount: 5n * E18 }, { ...opts, relayerFee: 5n * E18 }).catch((e) => e)).field).toBe("relayerFee");
     expect((await signRelayed(ctx, { action: "depositCollateral", amount: 6n * E18 }, { ...opts, relayerFee: 6n * 10n ** 17n + E18 }).catch((e) => e)).field).toBe("relayerFee");
     expect((await signRelayed(ctx, { action: "cancelOrders", orderIds: [] }, opts).catch((e) => e)).field).toBe("orderIds");
-    expect((await signRelayed(ctx, { action: "executeInsuranceWithdrawal" }, { ...opts, deadlineWindow: 30 }).catch((e) => e)).field).toBe("deadline");
+    expect((await signRelayed(ctx, { action: "executeInsuranceWithdrawal" }, { ...opts, deadlineWindow: 31 }).catch((e) => e)).field).toBe("deadline");
   });
 
   it("refuses a wallet that does not sign as the account, and a declined prompt", async () => {
@@ -427,9 +427,9 @@ describe("deadlines against this device's clock (an RPC cannot stretch them)", (
   it("counts from the lower of the two clocks, and refuses one that would arrive expired", async () => {
     const { fake, ctx } = fakeContext();
     fake.timestamp = FAKE_NOW - 60; // the chain's latest block lags the device
-    expect(await chainDeadline(ctx)).toBe(FAKE_NOW - 50);
+    expect(await chainDeadline(ctx)).toBe(FAKE_NOW - 30);
     fake.timestamp = FAKE_NOW + 4; // the device lags the chain, within the window
-    expect(await chainDeadline(ctx)).toBe(FAKE_NOW + 10);
+    expect(await chainDeadline(ctx)).toBe(FAKE_NOW + 30);
     fake.timestamp = FAKE_NOW + 60; // ... beyond it
     await expect(chainDeadline(ctx)).rejects.toThrow(/60 s behind the network's/);
     expect(checkClockSkew(FAKE_NOW + 120)).toBe(FAKE_NOW);
@@ -450,7 +450,7 @@ describe("deadlines against this device's clock (an RPC cannot stretch them)", (
     const { fake, ctx } = fakeContext();
     const anvil = { ...ctx, chainId: 31337 };
     fake.timestamp = FAKE_NOW + 13 * 86_400;
-    expect(await chainDeadline(anvil)).toBe(fake.timestamp + 10);
+    expect(await chainDeadline(anvil)).toBe(fake.timestamp + 30);
     await expect(chainDeadline(ctx)).rejects.toThrow(ClockSkewError);
   });
 });

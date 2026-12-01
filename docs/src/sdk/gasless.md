@@ -24,7 +24,7 @@ a market.
    (as the direct builders do), signs a USDC permit first if asked, then has the wallet sign the
    request, and returns a `RelayedRequest`.
 2. **It posts** `relay.serializeRelayed(req)` (JSON) to the relayer, at once: the request is valid for
-   at most 10 seconds.
+   at most 30 seconds.
 3. **The relayer** parses it (`relay.parseRelayed`), checks it (`bz.relay.verifyRelayed`), builds the
    call with a fresh price update and fresh book hints (`bz.relay.encodeRelayed`), and sends it from its
    own key.
@@ -59,7 +59,7 @@ a market.
 | `signer` | required | The user's address. The wallet must sign as it. |
 | `pair` | required | The market's pair. It is the domain the user signs under and the permit's spender, so it must be one of the deployment's pairs (`InputError` on `pair` otherwise, before anything is asked). |
 | `relayerFee` | `0n` | What the relayer charges, BAZAAR precision, at most $1. Floored to micro-USDC before signing, so the signed fee is exactly what is charged. |
-| `deadlineWindow` | 10 | Seconds the signature stays valid, at most the deployment's window (10). |
+| `deadlineWindow` | 30 | Seconds the signature stays valid, at most the deployment's window (30). |
 | `nonce` | read | The nonce to sign. Read from the pair when omitted; pass it to sign several requests in a row. |
 | `permit` | none | `true`, or `{ value?, deadline?, always? }`: also sign a USDC permit for what the call takes from the wallet. See [Permits on the Gasless Path](#permits-on-the-gasless-path). |
 
@@ -70,7 +70,7 @@ What it does, in order:
 2. Resolves and checks the action: an order or amendments against the chain, a deposit's floor, a
    withdrawal on a terminated market against what it pays (`checkSignedFields`, below).
 3. Signs the permit, when asked, as its own wallet prompt. This happens before the request's deadline is
-   stamped, so the time the user spends on the permit prompt does not count against the 10 seconds.
+   stamped, so the time the user spends on the permit prompt does not count against the 30 seconds.
 4. Reads the nonce and stamps the deadline (`chainDeadline`).
 5. Asks the wallet to sign the typed data with `eth_signTypedData_v4`, normalizes the signature and
    recovers it locally: a signature that does not recover to `signer` is refused (`SigningError`).
@@ -85,7 +85,7 @@ It returns a `RelayedRequest`: the signed fields (`action` and the action's own 
 
 ### The Deadline Window
 
-The pair accepts a signature only before its deadline and only if the deadline is at most 10 seconds
+The pair accepts a signature only before its deadline and only if the deadline is at most 30 seconds
 past the landing block's timestamp (`MAX_DEADLINE_WINDOW`), so a signed request cannot be stored and
 used later. That makes the timing tight:
 
@@ -232,7 +232,7 @@ returns `{ ok, mismatches, typehashes, constants, domain? }`. Run it once at sta
 |---|---|
 | `ok` | Safe to submit now: `problems` is empty. |
 | `signer` | The address the signature recovers to, or `null`. |
-| `problems` | `{ field, message }` for each thing that would revert: the pair is not the deployment's (nothing else is read then), the chain id, a signature that does not recover to `signer` over exactly these fields or is not in canonical form, a deadline that has passed or is more than 10 seconds ahead of chain time, a nonce that is not the signer's current one (used, or ahead: "an earlier request has to land first"), a fee above the cap, and the action's own bounds. |
+| `problems` | `{ field, message }` for each thing that would revert: the pair is not the deployment's (nothing else is read then), the chain id, a signature that does not recover to `signer` over exactly these fields or is not in canonical form, a deadline that has passed or is more than 30 seconds ahead of chain time, a nonce that is not the signer's current one (used, or ahead: "an earlier request has to land first"), a fee above the cap, and the action's own bounds. |
 | `warnings` | What would not revert by itself: a permit that would fail (wrong signer, used nonce, expired, too small, bad `v` or `s`), after which the call needs an allowance already in place; a terminated-market withdrawal that pays nothing, whose fee then comes from the wallet. |
 | `secondsLeft` | Seconds until the deadline by chain time (negative once passed). |
 
@@ -309,7 +309,7 @@ a custom signer:
 | `normalizeSignature(sig)` | A signature in the 65-byte, `v` 27/28, low-s form the pair accepts. |
 | `encodePairWrite(fields, extra, meta)` | The calldata of any of the eight actions, direct or relayed. |
 | `RELAYED_ACTIONS`, `PRIMARY_TYPE`, `takesPriceUpdate(action)` | The relayable actions, their primary types, and which take a price update. |
-| `MAX_RELAYER_FEE`, `MAX_DEADLINE_WINDOW`, `MAX_CLOCK_SKEW`, `DEV_CHAIN_IDS` | $1, 10 s, 120 s, `[31337, 1337]`. |
+| `MAX_RELAYER_FEE`, `MAX_DEADLINE_WINDOW`, `MAX_CLOCK_SKEW`, `DEV_CHAIN_IDS` | $1, 30 s, 120 s, `[31337, 1337]`. |
 
 In the `relay` namespace: `describeRelayed(fields)` (one line for a request), `relayedPull` and
 `checkSignedFields` (above).
@@ -324,7 +324,7 @@ In the `relay` namespace: `describeRelayed(fields)` (one line for a request), `r
 | `InputError` on `relayerFee`: "A relayer fee is at most $1 per action." | The fee cap. |
 | `InputError` on `relayerFee`: "The relayer fee must be less than the deposit." | A deposit must exceed its fee. |
 | `MetaTx__ExpiredDeadline` / `deadline: expired ...` | The request took longer than its window. Sign again. |
-| `MetaTx__DeadlineTooFar` | A deadline more than 10 seconds ahead of the block. |
+| `MetaTx__DeadlineTooFar` | A deadline more than 30 seconds ahead of the block. |
 | `MetaTx__InvalidNonce` / `nonce: ... is already used` | Another request from this signer landed first. Sign again. |
 | `nonce: ... is ahead of the signer's next nonce` | An earlier request has to land first. |
 | `MetaTx__InvalidSignature` | The signature does not match the request (a field changed after signing). |

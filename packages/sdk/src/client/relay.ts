@@ -13,7 +13,7 @@
  * the Pyth fee in ETH and is credited the signed `relayerFee` in USDC on that pair, collected with
  * `claimFees` (trade.ts).
  *
- * Timing: a request's deadline is at most 10 s past the chain time it was signed at
+ * Timing: a request's deadline is at most 30 s past the chain time it was signed at
  * (MAX_DEADLINE_WINDOW), so it cannot be warehoused, and neither can its price: the pair accepts a
  * print at most 3 s from the block's time. A relayer must verify, encode and submit at once, and a
  * frontend should re-sign rather than retry a request whose deadline has passed. Nonces are
@@ -91,7 +91,10 @@ export interface SignRelayedOptions {
   readonly pair: Address;
   /** What the relayer charges, BAZAAR precision, at most $1; floored to micro-USDC. Default 0. */
   readonly relayerFee?: bigint;
-  /** Seconds the signature stays valid past chain time, at most 10 (the default). */
+  /**
+   * Seconds the signature stays valid past chain time: at most the deployment's `maxDeadlineWindow`
+   * (MetaTxLib's 30 s), which is also the default.
+   */
   readonly deadlineWindow?: number;
   /** The nonce to sign; read from the pair when omitted (pass it to sign several requests in a row). */
   readonly nonce?: bigint;
@@ -212,7 +215,7 @@ const withdrawalPull = (relayerFee: bigint, terminal: { payout: bigint } | null)
  * signs the permit if asked (its own prompt, before the request's deadline starts), then reads the
  * nonce and stamps the deadline from the lower of chain time and the device's clock
  * (signing.ts `chainDeadline`) and asks the wallet to sign the typed data (eth_signTypedData_v4).
- * Post the result to the relayer at once: it is valid for at most 10 seconds.
+ * Post the result to the relayer at once: it is valid for at most 30 seconds.
  */
 export async function signRelayed(ctx: BazaarContext, input: RelayedInput, opts: SignRelayedOptions): Promise<RelayedRequest> {
   const signer = getAddress(opts.signer);
@@ -277,7 +280,7 @@ export interface RelayCheck {
  * read from it otherwise), the chain id, the signature recovers to `signer` over exactly these
  * fields and is in the canonical form the pair accepts and {@link encodeRelayed} submits (65 bytes,
  * v 27 or 28, low s: {@link parseRelayed} canonicalizes it), the deadline is ahead and no more than
- * 10 s out by chain time, the nonce is the signer's current one on the pair, the fee is within the
+ * 30 s out by chain time, the nonce is the signer's current one on the pair, the fee is within the
  * cap, and the action's own bounds hold (a withdrawal on a terminated pair against what it pays).
  * A permit is checked too (signer, nonce, expiry, value, v and s), as a warning: the pair executes
  * it best-effort and falls back to the existing allowance.

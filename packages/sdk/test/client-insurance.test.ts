@@ -160,7 +160,7 @@ describe("insurance writes", () => {
     lp(fake, { shares: 100n * E18 });
     const call = await requestInsuranceWithdrawal(ctx, PAIR, alice.address, 40n * E18);
     expect(decodeFunctionData({ abi: pairAbi, data: call.data }).args).toEqual([40n * E18, 0n, 0n, 0n, "0x", "0x"]);
-    expect(call.summary).toMatch(/13-day cooldown, then a 2-day window/);
+    expect(call.summary).toMatch(/14-day cooldown, then a 2-day window/);
     expect((await rejectsInput(requestInsuranceWithdrawal(ctx, PAIR, alice.address, 101n * E18))).field).toBe("shareAmount");
     expect((await rejectsInput(requestInsuranceWithdrawal(ctx, PAIR, alice.address, 0n))).field).toBe("shareAmount");
     lp(fake, { shares: 100n * E18, requestTs: fake.timestamp - DAY, requested: E18 });
@@ -293,7 +293,7 @@ describe("executeInsuranceWithdrawal", () => {
   it("builds the lock with a fresh price, and refuses during the cooldown", async () => {
     const { fake, ctx } = fakeContext();
     lp(fake, { shares: E18, requestTs: fake.timestamp - DAY, requested: E18 });
-    expect((await rejectsInput(executeInsuranceWithdrawal(ctx, PAIR, alice.address))).message).toMatch(/cooldown ends in 12 d/);
+    expect((await rejectsInput(executeInsuranceWithdrawal(ctx, PAIR, alice.address))).message).toMatch(/cooldown ends in 13 d/);
     lp(fake, { shares: E18, requestTs: fake.timestamp - INSURANCE_WITHDRAWAL_COOLDOWN - 60, requested: E18 });
     const call = await executeInsuranceWithdrawal(ctx, PAIR, alice.address);
     const [update, ...rest] = decodeFunctionData({ abi: pairAbi, data: call.data }).args as readonly unknown[];

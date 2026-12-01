@@ -249,7 +249,7 @@ URLs and keys are masked in everything it prints.
 
 ```text
 ✔ RPC            chain 421614, latency 84 ms, eth_call state overrides supported
-✔ Factory        0x9f077B7D49EE7B451ae0858e391dC6960F144612 official deployment, 3 market(s)
+✔ Factory        0x76eE437E1EB1f1BfbfADF9A9D182a90f0B4B367f official deployment, 13 market(s)
 ✔ Wiring         lens and terminator both point back at this factory
 ✔ Subgraph       synced to block 123,987,690 (10 blocks behind)
 ✔ Prices         3/3 markets have a print

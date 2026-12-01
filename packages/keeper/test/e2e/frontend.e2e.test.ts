@@ -12,7 +12,7 @@
  * termination), 0 the deployer (the bug-bounty address, which earns the fee skim).
  *
  * The cases share one chain and run in order: each builds on the state the last left. Clock warps
- * (13 days for the insurance exit, 48 hours for a listing) come late, and the termination last: a
+ * (14 days for the insurance exit, 24 hours for a listing) come late, and the termination last: a
  * UMA claim and an insurer vote that schedules the market, the claim settled on the mock oracle,
  * the settlement price fixed from the mock's archived one-second updates after the cutoff, and finalize after
  * the 14-day escape hatch (no keeper settles positions here).

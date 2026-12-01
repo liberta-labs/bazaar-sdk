@@ -2,8 +2,8 @@
 
 Anyone can list a new market on Bazaar. There is no vote and no whitelist: the proposer posts a USDC
 bond to UMA's Optimistic Oracle with a claim that the asset meets Bazaar's listing criteria, plus an
-insurance seed for the new market. If nobody disputes the claim within 48 hours, anyone can settle it and
-the factory deploys the market. The `listings` area builds every call in that flow and reads where a
+insurance seed for the new market. If nobody disputes the claim within UMA's liveness (24 hours), anyone
+can settle it and the factory deploys the market. The `listings` area builds every call in that flow and reads where a
 proposal stands.
 
 Use this page to build a "propose a market" screen, a tool that settles listings when their liveness
@@ -22,7 +22,7 @@ transport, and `user` is the wallet's address.
 2. **Propose** it (`proposePairDeployment`). The factory pulls `totalAmount` USDC from the proposer:
    the UMA bond (`requiredDeploymentBond()`, at least 1,000 USDC) is posted to UMA with the proposer as
    asserter, and the rest (at least 3,000 USDC) is escrowed as the market's insurance seed.
-3. For **48 hours** anyone may dispute the claim (`uma.disputeAssertion`, see
+3. For the factory's liveness, **24 hours**, anyone may dispute the claim (`uma.disputeAssertion`, see
    [Disputing an Assertion](governance.md#disputing-an-assertion)).
 4. **Settle** it (`settleDeploymentProposal`) once UMA can resolve it. Anyone may call it.
    - Undisputed: the pair is deployed with the seed as its insurance fund, the proposer receives the
@@ -52,7 +52,7 @@ its base leg, so the same stock through a different FX leg counts as the same as
 | `minDeploymentAmount` | 18 decimals | $4,000 | The least `totalAmount` a listing takes. |
 | `deploymentBondUsdc` | USDC, 6 decimals | 1,000 USDC | The bond's floor. |
 | `requiredDeploymentBondUsdc` | USDC, 6 decimals | live | The bond a listing posts now: the larger of the floor and UMA's minimum bond for USDC. |
-| `deploymentLiveness` | seconds | 48 hours | UMA's liveness: how long the claim can be disputed. |
+| `deploymentLiveness` | seconds | 24 hours | UMA's liveness: how long the claim can be disputed. A factory from an earlier release may report another value; the SDK's listing reads use the factory's. |
 | `dvmDisputeGrace` | seconds | 14 days | Extra wait before a disputed listing that cannot settle may be released. |
 | `minInsuranceSeed` | 18 decimals | $3,000 | The least seed left after the bond. Not exposed on chain; the SDK's constant. |
 | `maxDescriptionLength` | bytes | 200 | The longest description. |
@@ -153,7 +153,7 @@ entry, or `null` where it was not looked up). Its two `costs` are:
 | `kind` | `label` | Comes back |
 |---|---|---|
 | `bond` | UMA listing bond | Returned by UMA when the listing is approved (deployed or voided); paid to the disputer if UMA's voters reject it. |
-| `seed` | Insurance seed | Approved, it becomes the market's insurance fund and the proposer holds it as insurance shares, which absorb the market's losses and redeem after the 13-day withdrawal cooldown ([Insurance](insurance.md)). Rejected, voided or released, it is credited back for `claimSeedRefund`. |
+| `seed` | Insurance seed | Approved, it becomes the market's insurance fund and the proposer holds it as insurance shares, which absorb the market's losses and redeem after the 14-day withdrawal cooldown ([Insurance](insurance.md)). Rejected, voided or released, it is credited back for `claimSeedRefund`. |
 
 `notes` says when the dispute window ends, how many insurance shares the seed will become, and whether
 the call will first settle or void another listing of the same asset. When the wallet already allows
@@ -214,7 +214,7 @@ asset through another FX leg.
 | `isContinuouslyTraded` | The flag proposed. |
 | `seedAmount`, `seedAmountUsdc` | The escrowed seed, in 18 decimals and in USDC units. |
 | `description` | The proposer's text. Render it as text. |
-| `proposalTs`, `livenessEndsAt` | When it was proposed, and when UMA's liveness ends (proposal time plus 48 hours). |
+| `proposalTs`, `livenessEndsAt` | When it was proposed, and when UMA's liveness ends (proposal time plus the factory's `DEPLOYMENT_LIVENESS`). |
 | `resolved`, `deployed`, `disputed` | The factory's flags. |
 | `status` | One of the statuses below. |
 | `releaseOpensAt` | When `expireStuckDeploymentProposal` may release it: the end of liveness, plus 14 days if disputed. |

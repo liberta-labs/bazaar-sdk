@@ -165,7 +165,7 @@ and price, at least $5 of notional, an expiry at least about a minute away, the 
 and throws an `InputError` naming the field otherwise. It then asks the wallet for two signatures:
 a USDC permit covering the relayer's fee, and the order itself. The relayer attaches the price and the
 order's place in the book, simulates it, and sends it, answering with the transaction hash. The user
-needs no ETH for it. A signed request is valid for at most 10 seconds, so the page posts it at once;
+needs no ETH for it. A signed request is valid for at most 30 seconds, so the page posts it at once;
 the relayer's own checks are on [Gasless Trading & Relayers](../sdk/gasless.md).
 
 `expirationBlock` counts Arbitrum blocks, about four a second: `orders.blocksIn(seconds)` converts.

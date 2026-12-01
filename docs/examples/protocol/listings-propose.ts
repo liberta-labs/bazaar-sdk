@@ -18,7 +18,7 @@ const EUR_USD_FEED = 9003;
 const c = await bz.listings.deploymentConstants();
 console.log(`deposit at least ${formatUnits18(c.minDeploymentAmount)} USD`); // "4000"
 console.log(`the bond posted now: ${uma.usdcText(c.requiredDeploymentBondUsdc)}`); // "1,000 USDC" or UMA's minimum if higher
-console.log(`liveness: ${uma.durationText(c.deploymentLiveness)}`); // "2 days"
+console.log(`liveness: ${uma.durationText(c.deploymentLiveness)}`); // "1 day"
 // ANCHOR_END: constants
 
 // ANCHOR: description

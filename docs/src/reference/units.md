@@ -122,7 +122,7 @@ On the `orders` namespace:
 | Constant | Value | Meaning |
 |---|---|---|
 | `signing.MAX_RELAYER_FEE` | `BAZAAR_SCALE` | $1: the most a relayer may charge per action. |
-| `signing.MAX_DEADLINE_WINDOW` | `10` | Seconds a gasless signature may be valid past chain time. |
+| `signing.MAX_DEADLINE_WINDOW` | `30` | Seconds a gasless signature may be valid past chain time. |
 | `signing.MAX_CLOCK_SKEW` | `120` | Seconds this device's clock may differ from the chain's before signing is refused. |
 | `permits.DEFAULT_PERMIT_WINDOW` | `1800` | Seconds a USDC permit is valid by default. |
 

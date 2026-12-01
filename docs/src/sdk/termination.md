@@ -264,7 +264,7 @@ The call's `costs` describe what voting puts at stake:
 
 - a `lock`: the voted shares cannot be withdrawn from the insurance fund until the proposal's cutoff
   or the market's, whichever is first (a failed proposal releases them sooner only while the market
-  has no cutoff); if this vote ends the market and its outcome is costed, until 13 days after the
+  has no cutoff); if this vote ends the market and its outcome is costed, until 14 days after the
   settlement price is fixed (`INSURER_POST_FIX_LOCK`);
 - a `levy`, `contingent`, at its worst case: shares forfeited at redemption to Bazaar's bug bounty
   address if this vote ends the market.
@@ -272,8 +272,8 @@ The call's `costs` describe what voting puts at stake:
 | Outcome (stamped at the fix) | What the yes-voters owe |
 |---|---|
 | `true`: UMA upheld the claim behind the vote | Nothing; it settles under UMA's rule. |
-| `false`: UMA rejected the claim | The 13-day lock, and half of every voted share (`INSURER_LEVY_BP` = 5,000). |
-| `unjudged`: a bare vote, or no verdict within 14 days of the claim | The 13-day lock, and half the dissent fraction of the voted shares, at least a tenth (`termination.unjudgedLevyBp(snapshot, yes)`), unless the vote met a cutoff UMA had accepted. |
+| `false`: UMA rejected the claim | The 14-day lock, and half of every voted share (`INSURER_LEVY_BP` = 5,000). |
+| `unjudged`: a bare vote, or no verdict within 14 days of the claim | The 14-day lock, and half the dissent fraction of the voted shares, at least a tenth (`termination.unjudgedLevyBp(snapshot, yes)`), unless the vote met a cutoff UMA had accepted. |
 
 The notes also say how many shares the vote needs, how many it has with yours, and whether yours meet
 the threshold. `termination.OUTCOME_TEXT` has a sentence for each outcome.
@@ -529,7 +529,7 @@ reads the terminator's logs alongside each watched market's.
 | `INSURER_MAX_LIVE_VOTES` | 8 |
 | `INSURER_LEVY_BP`, `INSURER_LEVY_FLOOR_BP` | 5,000 and 1,000 |
 | `CLAIM_VERDICT_GRACE` | 14 days |
-| `INSURER_POST_FIX_LOCK` | 13 days |
+| `INSURER_POST_FIX_LOCK` | 14 days |
 | `SCHEDULED_TERMINATION_GRACE` | 12 hours |
 | `NEVER_PRICED_SETTLEMENT_PRICE` | 1, the smallest price in 18 decimals (a market that never stored a price) |
 

@@ -3,7 +3,7 @@
 # from the chain, and the earnings ledger begins again.
 
 network: arbitrum-sepolia
-factory: "0x9f077B7D49EE7B451ae0858e391dC6960F144612"   # the official Arbitrum Sepolia factory
+factory: "0x76eE437E1EB1f1BfbfADF9A9D182a90f0B4B367f"   # the official Arbitrum Sepolia factory
 
 rpc:
   http: ${RPC_HTTP_URL}             # https://sepolia-rollup.arbitrum.io/rpc: Arbitrum's public endpoint,
@@ -14,18 +14,20 @@ rpc:
 engine:
   tickSeconds: 1
 
+# No subgraph while the one SUBGRAPH_URL names (the published subgraph, through the gateway) still
+# indexes the previous factory: a first start then reads this factory's logs from its deployment block.
+# Return to `${SUBGRAPH_URL:-default}` with `apiKey: ${SUBGRAPH_API_KEY:-}` once the published
+# subgraph serves v0.2.0, which indexes this factory.
 subgraph:
-  url: ${SUBGRAPH_URL:-default}
-  apiKey: ${SUBGRAPH_API_KEY:-}
+  url: none
 
+# The testnet's own price signer: Hyperliquid prices, signed with the key this deployment's verifier
+# trusts, served with Pyth Pro's API and no token. The stream brings one update per market per
+# interval, and with one endpoint every streamed update's signature is checked; one update a second per
+# market keeps that inside a shared-cpu-1x machine's CPU once its burst is spent, and a print at most
+# a second old is fresh enough to act on.
 prices:
-  endpoint: pyth
-  token: ${PYTH_PRO_TOKEN}
-  # The stream brings one update per market per interval, and reading each costs CPU; an update two
-  # endpoints deliver alike needs no signer check (signerCheckIntervalSeconds), so while Pyth's
-  # endpoints are up the checks cost the same whatever the number of markets. One update a second per
-  # market keeps a shared-cpu-1x machine well inside the CPU it is allowed once its burst is spent, and
-  # a print at most a second old is fresh enough to act on.
+  endpoint: https://bazaar-price-signer.fly.dev
   channel: fixed_rate@1000ms
 
 wallets:

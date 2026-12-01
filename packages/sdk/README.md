@@ -103,7 +103,7 @@ const check = await bz.relay.verifyRelayed(req);          // signer, deadline, n
 const call = await bz.relay.encodeRelayed(req, { relayer }); // fresh price update and hints; send it at once
 ```
 
-The deadline is at most 10 seconds after the chain's time: a relayer must submit immediately.
+The deadline is at most 30 seconds after the chain's time: a relayer must submit immediately.
 Signatures are checked with plain ECDSA on chain, so smart-contract wallets (ERC-1271) cannot sign
 relayed calls; the SDK refuses them with a clear message. `permits.signPermit` and
 `allowance.approveUsdc` cover direct calls; approvals are for the exact amount unless you ask for

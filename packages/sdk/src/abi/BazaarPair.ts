@@ -1888,11 +1888,6 @@ export const bazaarPairAbi = [
   },
   {
     "type": "error",
-    "name": "BazaarPair__RequestorIsNotOrderOwner",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "BazaarPair__SeedBelowMinimum",
     "inputs": []
   },
@@ -3312,6 +3307,37 @@ export const bazaarPairAbi = [
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "OrderCancelSkipped",
+    "inputs": [
+      {
+        "name": "pairId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "orderId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "owner",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "reason",
+        "type": "uint8",
+        "indexed": false,
+        "internalType": "enum BazaarTypes.CancelSkipReason"
       }
     ],
     "anonymous": false

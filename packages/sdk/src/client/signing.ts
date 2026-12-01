@@ -15,7 +15,7 @@
  * The rules a signature must meet when it lands (MetaTxLib.verifyAndConsume):
  * - `nonce` is the signer's current `metaTxNonces` on that pair, strictly sequential: one nonce, one
  *   landed call, whatever the action.
- * - `deadline` has not passed and is at most {@link MAX_DEADLINE_WINDOW} (10 s) past the block's
+ * - `deadline` has not passed and is at most {@link MAX_DEADLINE_WINDOW} (30 s) past the block's
  *   timestamp, so a signature cannot be warehoused. The SDK stamps it from the lower of chain time
  *   and the device's clock, and refuses when the two disagree by more than 2 minutes (an RPC
  *   reporting a future block must not stretch a deadline); the user has those seconds to approve
@@ -48,7 +48,7 @@ export const BAZAAR_DOMAIN_VERSION = "1";
 /** MetaTxLib.MAX_RELAYER_FEE: $1 per action, BAZAAR precision. */
 export const MAX_RELAYER_FEE = BAZAAR_SCALE;
 /** MetaTxLib.MAX_DEADLINE_WINDOW: a deadline at most this many seconds past the block's timestamp. */
-export const MAX_DEADLINE_WINDOW = 10;
+export const MAX_DEADLINE_WINDOW = 30;
 
 export const EIP712_DOMAIN_TYPE_STRING = "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)";
 
@@ -141,7 +141,7 @@ export type SignedFields =
 export interface MetaFields {
   /** The signer's metaTxNonces on the pair. */
   readonly nonce: bigint;
-  /** Unix seconds; at most 10 s past the landing block's timestamp. */
+  /** Unix seconds; at most 30 s past the landing block's timestamp. */
   readonly deadline: number;
   /** BAZAAR precision, at most $1, a multiple of 1e12 (see {@link floorRelayerFee}). */
   readonly relayerFee: bigint;
@@ -338,7 +338,7 @@ export async function deadlineBase(ctx: BazaarContext): Promise<number> {
 
 /**
  * A deadline `windowSeconds` (default: the whole window) past the lower of the latest block's
- * timestamp and this device's clock, never more than the deployment's `maxDeadlineWindow` (10 s).
+ * timestamp and this device's clock, never more than the deployment's `maxDeadlineWindow` (30 s).
  * The two clocks must agree within {@link MAX_CLOCK_SKEW} ({@link ClockSkewError} otherwise; a local
  * dev chain, {@link DEV_CHAIN_IDS}, uses its own time), and a device clock so far behind the chain
  * that the deadline would already have passed by chain time is refused too. Take it right before asking the wallet to sign; if the user takes longer than the

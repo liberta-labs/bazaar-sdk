@@ -107,7 +107,7 @@ export const INSURER_LEVY_FLOOR_BP = 1_000n;
 /** How long after a claim is filed its vote-scheduled pair waits for the verdict (seconds). */
 export const CLAIM_VERDICT_GRACE = 14 * 86_400;
 /** Yes-voters of a costed outcome stay locked this long after the price fix: the insurance withdrawal cooldown (seconds). */
-export const INSURER_POST_FIX_LOCK = 13 * 86_400;
+export const INSURER_POST_FIX_LOCK = 14 * 86_400;
 /** Under UMA's rule only the cutoff's update settles for this long after the cutoff (or the verdict); then an empty call settles at the stored price (seconds). */
 export const SCHEDULED_TERMINATION_GRACE = 12 * 3_600;
 /** The settlement price (BAZAAR precision) a pair that never stored a price settles at under the stored-price paths (NEVER_PRICED_SETTLEMENT_PRICE). */
@@ -179,9 +179,9 @@ export const OUTCOME_NAMES: Readonly<Record<number, OutcomeName>> = { 0: "none",
 export const OUTCOME_TEXT: Readonly<Record<OutcomeName, string>> = {
   none: "Not stamped yet: the outcome is recorded when the settlement price is fixed.",
   true: "UMA upheld the claim behind the vote: the market settled under UMA's rule, and the yes-voters owe nothing.",
-  false: "UMA rejected the claim: the market settled under the chain rule; yes-voters stay locked 13 days after the fix and forfeit half of every share they voted.",
+  false: "UMA rejected the claim: the market settled under the chain rule; yes-voters stay locked 14 days after the fix and forfeit half of every share they voted.",
   unjudged:
-    "No verdict (a bare vote, or a claim UMA did not rule on within 14 days): the market settled under the chain rule; unless the vote met a cutoff UMA had accepted, yes-voters stay locked 13 days and forfeit half of the dissent fraction of their voted shares, at least a tenth.",
+    "No verdict (a bare vote, or a claim UMA did not rule on within 14 days): the market settled under the chain rule; unless the vote met a cutoff UMA had accepted, yes-voters stay locked 14 days and forfeit half of the dissent fraction of their voted shares, at least a tenth.",
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -927,7 +927,7 @@ export function insurerProposalId(pair: Address, proposer: Address, timestamp: n
  *
  * The proposal does not vote the proposer's shares: vote separately with
  * {@link voteForInsurerTermination}. A bare vote settles unjudged under the chain rule, so its
- * yes-voters stay locked 13 days after the fix and forfeit half the dissent fraction of their voted
+ * yes-voters stay locked 14 days after the fix and forfeit half the dissent fraction of their voted
  * shares (at least a tenth) unless it meets a cutoff UMA accepted. A claim UMA can judge is filed
  * with {@link proposeTermination}, which opens its vote itself.
  *
@@ -996,7 +996,7 @@ export async function proposeInsurerTermination(
     notes: [
       `Voting opens now and closes at ${timeText(cutoffTs - INSURER_TERMINATION_LATCH_LEAD)}: yes-votes must reach 60% of the share snapshot, and someone must execute the vote, by then.`,
       "Proposing does not vote your shares: vote separately.",
-      "A bare vote settles under the chain rule; its yes-voters stay locked 13 days after the fix and forfeit 10-20% of the shares they voted (half the share of the snapshot that did not vote yes, at least a tenth).",
+      "A bare vote settles under the chain rule; its yes-voters stay locked 14 days after the fix and forfeit 10-20% of the shares they voted (half the share of the snapshot that did not vote yes, at least a tenth).",
       "The proposal's id is fixed by the second it lands: read it from the InsurerTerminationProposed event in the receipt (proposalIdsFromReceipt).",
       ...warnings,
     ],
@@ -1010,7 +1010,7 @@ export async function proposeInsurerTermination(
  * The locked shares cannot be withdrawn from the insurance fund until the proposal's cutoff or the
  * market's, whichever is first (a failed proposal releases them sooner only while the market has no
  * cutoff). If this proposal ends the market, its outcome decides what the yes-voters owe: nothing
- * when UMA upheld the claim behind it; otherwise a 13-day lock after the price fix and a levy
+ * when UMA upheld the claim behind it; otherwise a 14-day lock after the price fix and a levy
  * forfeited at redemption to the bug bounty address: half of every voted share when UMA rejected the
  * claim, half the dissent fraction (at least a tenth) when no verdict came or the vote was bare,
  * unless the vote met a cutoff UMA had accepted within 14 days of its own. The worst case is

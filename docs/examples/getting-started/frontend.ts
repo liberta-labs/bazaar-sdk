@@ -136,7 +136,7 @@ async function placeLimitOrder(side: string, sizeText: string, priceText: string
     expirationBlock: (await bz.ctx.chain.blockNumber()) + orders.blocksIn(24 * 3600), // a day of L2 blocks
   };
   // The user signs the order as a request, and a USDC permit for the relayer's fee; the relayer
-  // attaches the price and sends it. A signed request lives at most 10 seconds: post it at once.
+  // attaches the price and sends it. A signed request lives at most 30 seconds: post it at once.
   status("Sign the order in your wallet");
   const req = await bz.relay.signRelayed(
     { action: "createOrder", order },

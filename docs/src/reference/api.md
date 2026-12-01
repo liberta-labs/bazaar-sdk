@@ -353,7 +353,7 @@ Insurance deposits, the exit, quotes, budgets and locks.
 |---|---|---|
 | [`insurance.claimOpensAt`](../sdk/insurance.md) | function | BazaarPair.InsuranceVaultLib.claimOpensAt. |
 | [`insurance.depositToInsurance`](../sdk/insurance.md) | function, bz | Deposit USDC into the pair's insurance fund for shares priced at the fund's value at the mark. |
-| [`insurance.requestInsuranceWithdrawal`](../sdk/insurance.md) | function, bz | Request to withdraw `shareAmount` insurance shares: starts the 13-day cooldown, after which the execution window opens (2 days, or 4 on a pair with trading hours). |
+| [`insurance.requestInsuranceWithdrawal`](../sdk/insurance.md) | function, bz | Request to withdraw `shareAmount` insurance shares: starts the 14-day cooldown, after which the execution window opens (2 days, or 4 on a pair with trading hours). |
 | [`insurance.executeInsuranceWithdrawal`](../sdk/insurance.md) | function, bz | The next step of a requested withdrawal. |
 | [`insurance.getInsuranceSharePrice`](../sdk/insurance.md) | function, bz | What one share redeems for at the pair's stored mark (BAZAAR precision; 1.0 while no shares exist). |
 | [`insurance.getInsuranceDepositValue`](../sdk/insurance.md) | function, bz | What `user`'s shares redeem for at the pair's stored mark (BAZAAR precision). |
@@ -366,7 +366,7 @@ Insurance deposits, the exit, quotes, budgets and locks.
 | [`insurance.insuranceExitPlan`](../sdk/insurance.md) | function, bz | Read where `user`'s insurance exit on `pair` stands and when the next call can land. |
 | [`insurance.MIN_INSURANCE_DEPOSIT`](../sdk/insurance.md) | const | The smallest insurance deposit: 5 USDC (BAZAAR precision). |
 | [`insurance.MAX_INSURANCE_DEPOSIT`](../sdk/insurance.md) | const | The largest insurance deposit the pair accepts: 2^128 - 1 (BAZAAR precision). |
-| [`insurance.INSURANCE_WITHDRAWAL_COOLDOWN`](../sdk/insurance.md) | const | Seconds between a withdrawal request and its execution window: 13 days. |
+| [`insurance.INSURANCE_WITHDRAWAL_COOLDOWN`](../sdk/insurance.md) | const | Seconds between a withdrawal request and its execution window: 14 days. |
 | [`insurance.INSURANCE_WITHDRAWAL_WINDOW_CONTINUOUS`](../sdk/insurance.md) | const | Seconds the execution window stays open on a 24/7 market: 2 days. |
 | [`insurance.INSURANCE_WITHDRAWAL_WINDOW_SESSION`](../sdk/insurance.md) | const | Seconds the execution window stays open on a market with trading hours: 4 days. |
 | [`insurance.INSURANCE_WITHDRAWAL_CLAIM_DELAY`](../sdk/insurance.md) | const | The paying call opens this long after the lock, and after the last stored 2% price jump. |
@@ -398,7 +398,7 @@ EIP-712 signing for gasless calls, deadlines and the clock-skew check.
 | [`signing.chainTime`](../sdk/gasless.md) | function, bz | The latest block's timestamp: the clock deadlines are judged against. |
 | [`signing.checkClockSkew`](../sdk/gasless.md) | function | Check the chain time an RPC reported against this device's clock and return the lower of the two: the time every deadline the SDK signs is counted from. |
 | [`signing.deadlineBase`](../sdk/gasless.md) | function | The time a deadline is counted from: min(latest block's timestamp, this device's clock), checked by `checkClockSkew`. |
-| [`signing.chainDeadline`](../sdk/gasless.md) | function, bz | A deadline `windowSeconds` (default: the whole window) past the lower of the latest block's timestamp and this device's clock, never more than the deployment's `maxDeadlineWindow` (10 s). |
+| [`signing.chainDeadline`](../sdk/gasless.md) | function, bz | A deadline `windowSeconds` (default: the whole window) past the lower of the latest block's timestamp and this device's clock, never more than the deployment's `maxDeadlineWindow` (30 s). |
 | [`signing.normalizeSignature`](../sdk/gasless.md) | function | A wallet's signature in the 65-byte r ‖ s ‖ v form OpenZeppelin's ECDSA accepts: v as 27/28 (some wallets return 0/1), an EIP-2098 64-byte signature expanded, and a high-s signature refused. |
 | [`signing.signTypedDataV4`](../sdk/gasless.md) | function | Ask an EIP-1193 wallet to sign typed data with eth_signTypedData_v4, so it shows the user every field it signs. |
 | [`signing.takesPriceUpdate`](../sdk/gasless.md) | function | The actions whose call takes `priceUpdate`: a relayer attaches a fresh one at submission. |
@@ -806,7 +806,7 @@ Proposing and settling new markets.
 | [`listings.listingFromReceipt`](../sdk/listings.md) | function, bz | The assertion id and pair id a proposePairDeployment receipt created, or null. |
 | [`listings.MIN_DEPLOYMENT_AMOUNT`](../sdk/listings.md) | const | Least `totalAmount` a listing takes (BAZAAR precision): $1,000 bond + $3,000 seed. |
 | [`listings.DEPLOYMENT_BOND_USDC`](../sdk/listings.md) | const | The listing bond's floor (USDC units); the bond posted is `requiredDeploymentBond()`, which tracks UMA's minimum upward. |
-| [`listings.DEPLOYMENT_LIVENESS`](../sdk/listings.md) | const | UMA liveness of a listing (seconds). |
+| [`listings.DEPLOYMENT_LIVENESS`](../sdk/listings.md) | const | UMA liveness of a listing (seconds) in the current contracts; the listing reads use the factory's own. |
 | [`listings.DVM_DISPUTE_GRACE`](../sdk/listings.md) | const | Extra wait before a disputed listing that cannot settle may be released (seconds). |
 | [`listings.MIN_INSURANCE_SEED`](../sdk/listings.md) | const | Least insurance seed a pair is deployed with (BAZAAR precision): what remains of `totalAmount` after the bond. |
 | [`listings.MAX_DESCRIPTION_LENGTH`](../sdk/listings.md) | const | Longest listing description, in bytes. |

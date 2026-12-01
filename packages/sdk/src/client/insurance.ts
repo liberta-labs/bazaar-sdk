@@ -9,7 +9,7 @@
  * `getInsuranceSharePrice` / `getInsuranceDepositValue` report the stored mark instead.
  *
  * An exit on a live pair (docs/protocol/insurance.md):
- * 1. `requestInsuranceWithdrawal` starts a 13-day cooldown (filing again replaces the request and
+ * 1. `requestInsuranceWithdrawal` starts a 14-day cooldown (filing again replaces the request and
  *    restarts it).
  * 2. The cooldown opens an execution window: 2 days on a pair that trades around the clock, 4 on a
  *    pair with trading hours (whose calls need a fresh price, so only trading hours count).
@@ -36,7 +36,7 @@ import { floorToUsdc, formatUnits18 } from "./units.js";
 // ---- InsuranceVaultLib constants ----
 export const MIN_INSURANCE_DEPOSIT = 5n * 10n ** 18n;
 export const MAX_INSURANCE_DEPOSIT = (1n << 128n) - 1n;
-export const INSURANCE_WITHDRAWAL_COOLDOWN = 13 * 86_400;
+export const INSURANCE_WITHDRAWAL_COOLDOWN = 14 * 86_400;
 export const INSURANCE_WITHDRAWAL_WINDOW_CONTINUOUS = 2 * 86_400;
 export const INSURANCE_WITHDRAWAL_WINDOW_SESSION = 4 * 86_400;
 /** The paying call opens this long after the lock, and after the last stored 2% price jump. */
@@ -151,7 +151,7 @@ export async function depositToInsurance(
 }
 
 /**
- * Request to withdraw `shareAmount` insurance shares: starts the 13-day cooldown, after which the
+ * Request to withdraw `shareAmount` insurance shares: starts the 14-day cooldown, after which the
  * execution window opens (2 days, or 4 on a pair with trading hours). Filing again replaces a
  * pending request and restarts its cooldown, and a lock the earlier request made no longer counts.
  * Moves no USDC.
@@ -181,8 +181,8 @@ export async function requestInsuranceWithdrawal(ctx: BazaarContext, pair: Addre
     value: 0n,
     from: me,
     summary: pending
-      ? `Replace your pending withdrawal request with ${shares(shareAmount)} shares (restarts the 13-day cooldown)`
-      : `Request to withdraw ${shares(shareAmount)} insurance shares (13-day cooldown, then a ${window}-day window)`,
+      ? `Replace your pending withdrawal request with ${shares(shareAmount)} shares (restarts the ${INSURANCE_WITHDRAWAL_COOLDOWN / 86_400}-day cooldown)`
+      : `Request to withdraw ${shares(shareAmount)} insurance shares (${INSURANCE_WITHDRAWAL_COOLDOWN / 86_400}-day cooldown, then a ${window}-day window)`,
     pullsUsdc: 0n,
   };
 }
@@ -512,7 +512,7 @@ export async function insuranceExitPlan(ctx: BazaarContext, pair: Address, user:
   if (!hasRequest) {
     return out({
       step: "request",
-      message: `${voided}Request a withdrawal to start the 13-day cooldown; you then have ${withdrawalWindowOf(continuous) / 86_400} days to complete it.`,
+      message: `${voided}Request a withdrawal to start the ${INSURANCE_WITHDRAWAL_COOLDOWN / 86_400}-day cooldown; you then have ${withdrawalWindowOf(continuous) / 86_400} days to complete it.`,
       nextAction: "requestInsuranceWithdrawal",
       nextCallAt: now,
       nextCallBy: null,
