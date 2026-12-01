@@ -58,7 +58,13 @@ Pyth's stream URLs counts), and no key is given: an empty or blank `token` count
 `${PYTH_PRO_TOKEN:-}` finds the variable unset. Get a Pyth Pro API key from Pyth, put it in `.env` as
 `PYTH_PRO_TOKEN=…` and write `token: ${PYTH_PRO_TOKEN}` under `prices`; or point `prices.endpoint` at a
 Pyth Pro compatible service that needs none (a proxy that adds the key, `bazaar mock-prices` on a local
-chain).
+chain). On the official Arbitrum Sepolia testnet, remove `prices.endpoint` instead: the keeper then
+reads the testnet's own price signer, which needs no key, and Pyth's updates would not verify there.
+
+**Every priced call fails with `invalid signer`**
+The keeper reads prices from a signer the deployment's verifier does not trust: most often Pyth's
+(`prices.endpoint: pyth`) on the official testnet, which trusts only its own price signer. Remove
+`prices.endpoint` there, or set it to `https://bazaar-price-signer.fly.dev`.
 
 **`prices.endpoint: expected pyth or an http(s) URL`**
 The endpoint is neither the `pyth` preset nor a base URL (`bazaar` is no endpoint: Bazaar runs no

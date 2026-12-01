@@ -7,7 +7,7 @@ import { redactUrl, urlCredential } from "@liberta-labs/bazaar-sdk";
 import { config as loadDotenv } from "dotenv";
 import { parse as parseYaml } from "yaml";
 import type { ZodError, ZodIssue } from "zod";
-import { KeeperConfig, PRICES_API_KEY_MESSAGE } from "./schema.js";
+import { KeeperConfig, PRICES_API_KEY_MESSAGE, withDefaultPriceEndpoint } from "./schema.js";
 
 export const DEFAULT_CONFIG = "bazaar-keeper.yaml";
 const VAR = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g;
@@ -132,7 +132,7 @@ function format(err: ZodError): string {
 
 /** Validate an already-interpolated config object. */
 export function parseConfig(data: unknown): KeeperConfig {
-  const r = KeeperConfig.safeParse(data);
+  const r = KeeperConfig.safeParse(withDefaultPriceEndpoint(data));
   if (!r.success) throw new ConfigError(format(r.error));
   return r.data;
 }

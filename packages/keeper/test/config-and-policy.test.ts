@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { stringify } from "yaml";
-import { PYTH_PRO } from "@liberta-labs/bazaar-sdk";
+import { NETWORKS, PYTH_PRO, TESTNET_PRICE_SIGNER } from "@liberta-labs/bazaar-sdk";
 import { ConfigError, PRO_KEY_REQUIRED, enabledJobs, loadConfig, parseConfig, priceEndpoints, resolvedNetwork } from "../src/config/index.js";
 import { Entry, Ledger } from "../src/exec/ledger.js";
 import { Quote, SpendPolicy, maxSpendEthPerDay } from "../src/exec/policy.js";
@@ -71,6 +71,23 @@ describe("config", () => {
     expect(cfg.prices.token).toBe("from-dotenv");
     delete process.env.RPC;
     expect(() => loadConfig(f)).toThrow(/RPC is not set/);
+  });
+
+  it("prices: left out, the official testnet's own signer with no key, and Pyth's everywhere else", () => {
+    const testnet = { network: "arbitrum-sepolia", rpc: { http: "http://x" } };
+    const signer = parseConfig(testnet).prices;
+    expect(signer.endpoint).toBe(TESTNET_PRICE_SIGNER.restUrl);
+    expect(signer.token ?? null).toBeNull();
+    expect(priceEndpoints(signer)).toEqual(TESTNET_PRICE_SIGNER);
+    // The official factory, named in any case, follows it too.
+    const official = NETWORKS["arbitrum-sepolia"]!.factory!;
+    expect(parseConfig({ ...testnet, factory: official.toLowerCase() }).prices.endpoint).toBe(TESTNET_PRICE_SIGNER.restUrl);
+    // Another factory on the testnet keeps Pyth's endpoints, which need the key.
+    expect(() => parseConfig({ ...testnet, factory: FACTORY })).toThrow(/Pyth Pro API key/);
+    expect(parseConfig({ ...testnet, factory: FACTORY, prices: { token: "made-up-token" } }).prices.endpoint).toBe("pyth");
+    // So does a network whose deployment reads Pyth itself, and an endpoint the config names stays.
+    expect(parseConfig(base({ prices: { token: "made-up-token" } })).prices.endpoint).toBe("pyth");
+    expect(parseConfig({ ...testnet, prices: { endpoint: "pyth", token: "made-up-token" } }).prices.endpoint).toBe("pyth");
   });
 
   it("prices: Pyth Pro's endpoints, a base URL's, and each one overridden", () => {

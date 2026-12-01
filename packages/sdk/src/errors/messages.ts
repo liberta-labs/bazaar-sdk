@@ -414,7 +414,7 @@ export const USER_MESSAGES: Readonly<Record<string, Message>> = {
  * (chain/errors.ts VERIFIER_REASON_HINTS says what each means for an operator).
  */
 export const REASON_MESSAGES: Readonly<Record<string, string>> = {
-  "invalid signer": "The price update was signed by a key Pyth no longer accepts. Rebuild the transaction with a current price update.",
+  "invalid signer": "The price update was signed by a key this deployment's verifier does not accept. Rebuild the transaction with a current update from the price source it trusts.",
   "invalid signature": "The price update's signature is not valid. Rebuild the transaction with a current price update.",
   "Insufficient fee provided": "Not enough ETH was sent to verify the price update. Rebuild the transaction so it carries the current fee.",
   "input too short": "The price update is incomplete. Rebuild the transaction with a current price update.",

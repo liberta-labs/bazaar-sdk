@@ -326,20 +326,25 @@ async function wizard(configPath: string, d: WizardDeps, state: { keystore: stri
   lines.push("", "subgraph:", `  url: ${sg}`);
 
   // ---- prices ----
-  const pchoice = await p.select({
-    message: "Price endpoint (Pyth Pro)",
-    choices: [
-      { name: "Pyth Pro, with my Pyth Pro API key", value: "pyth" },
-      { name: "Custom Pyth Pro compatible URL (bazaar mock-prices, a proxy)", value: "custom" },
-    ],
-  });
+  // The official deployment of a network whose verifier trusts a price service of its own (the
+  // testnet's signer) takes no update Pyth signs, so that service comes first, and needs no key.
+  const ownService = factory === null ? (preset?.prices ?? null) : null;
+  const priceChoices: PromptChoice<string>[] = [
+    { name: "Pyth Pro, with my Pyth Pro API key", value: "pyth" },
+    { name: "Custom Pyth Pro compatible URL (bazaar mock-prices, a proxy)", value: "custom" },
+  ];
+  if (ownService) priceChoices.unshift({ name: `This network's own price service, no key (${ownService.restUrl})`, value: "network" });
+  const pchoice = await p.select({ message: "Price endpoint (Pyth Pro API)", choices: priceChoices });
   lines.push("", "prices:");
   let token: string | null = null;
   let endpoint: string;
   // Pyth's own endpoints serve prices only to the holder of a Pyth Pro API key, and the config refuses
   // to load without one, so the key is asked for wherever the endpoint is Pyth's.
   const proKey = async (): Promise<string> => (await p.password({ message: "Pyth Pro API key", validate: aProKey })).trim();
-  if (pchoice === "pyth") {
+  if (pchoice === "network" && ownService) {
+    endpoint = ownService.restUrl;
+    lines.push(`  endpoint: ${endpoint}`);
+  } else if (pchoice === "pyth") {
     token = await proKey();
     endpoint = "pyth";
     lines.push("  endpoint: pyth", `  token: ${setEnv("PYTH_PRO_TOKEN", token)}`);

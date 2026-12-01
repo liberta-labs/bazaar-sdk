@@ -32,6 +32,10 @@ with the connection bound (`bz.trade.createOrder(...)`); the same functions are 
 use without the facade (`import { trade } from "@liberta-labs/bazaar-sdk"; trade.createOrder(ctx, ...)`),
 along with the pure helpers (packing, formatting, type strings) that need no connection.
 
+On the official Arbitrum Sepolia testnet, a connection outside a web page that leaves `prices` out reads
+the testnet's own price signer (`TESTNET_PRICE_SIGNER`), which needs no key: that deployment trusts it
+in place of Pyth, and updates Pyth signs do not verify there. Elsewhere prices come from Pyth Pro.
+
 Do not put a Pyth Pro API key in a browser bundle: the SDK refuses one in a web page. A page leaves
 `prices` out and sends its orders through a relayer that attaches the price (`bz.relay.signRelayed`),
 or points `prices` at a proxy you control that adds the key (`{ restUrl, streamUrls }`). A client for

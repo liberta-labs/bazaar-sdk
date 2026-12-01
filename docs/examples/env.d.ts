@@ -8,7 +8,9 @@ declare global {
     ethereum: Transport;
   }
   /**
-   * Where the samples get signed Pyth Pro prices. On a server, `{ token }` with the Pyth Pro API key.
+   * Where the samples get signed prices. On the official testnet a server leaves `prices` out and reads
+   * the testnet's own price signer, with no key. On a deployment that reads Pyth Pro, on a server,
+   * `{ token }` with the Pyth Pro API key.
    * A web page must not hold the key: there it is `{ restUrl, streamUrls }` of a price proxy of the
    * app's own that adds the key on its server, or the page leaves `prices` out and sends its trades
    * through a relayer, which attaches the price (Gasless Trading).

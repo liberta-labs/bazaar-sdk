@@ -635,7 +635,7 @@ describe("terminateScheduledPair", () => {
       ["storedPrice", true, 100n * E18],
     ]);
     // Pyth's verifier reverts with a reason string: it is explained, not just quoted
-    expect(p.attempts[0]!.reason).toMatch(/would not verify these updates \(The price update was signed by a key Pyth no longer accepts\..*\)\..*would settle at the market's stored price \(100\) instead/);
+    expect(p.attempts[0]!.reason).toMatch(/would not verify these updates \(The price update was signed by a key this deployment's verifier does not accept\..*\)\..*would settle at the market's stored price \(100\) instead/);
     // The refused set was never simulated as a settlement: only the empty call was.
     expect(s.fake.called("terminateScheduledPair").map((c) => c.args[1])).toEqual([[]]);
     // A pair that never stored a price settles at 1.

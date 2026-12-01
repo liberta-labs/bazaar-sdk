@@ -1,6 +1,6 @@
 // Quick start, bot: a Node script that reads a market and its own account, tops up collateral with a
 // USDC permit, rests a post-only limit order and cancels it. It reads RPC_URL, BAZAAR_FACTORY,
-// PYTH_PRO_API_KEY, BOT_PRIVATE_KEY and MARKET (optional) from the environment.
+// BOT_PRIVATE_KEY and MARKET (optional) from the environment.
 import {
   BAZAAR_SCALE,
   CallError,
@@ -37,7 +37,8 @@ const me = account.address;
 const bz = await Bazaar.connect({
   transport: RPC_URL, // reads through the SDK's own JSON-RPC client (rate limited, retried)
   factory: env("BAZAAR_FACTORY") as Address,
-  prices: { token: env("PYTH_PRO_API_KEY") }, // Pyth Pro: a server may hold the API key itself
+  // prices left out: on the official testnet, its own price signer, which needs no key. On a
+  // deployment that reads Pyth Pro (mainnet): prices: { token: env("PYTH_PRO_API_KEY") }.
 });
 
 const chain = [arbitrum, arbitrumSepolia, anvil].find((c) => c.id === bz.chainId);

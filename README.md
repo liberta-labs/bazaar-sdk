@@ -41,8 +41,10 @@ as `${RPC_HTTP_URL}`, or only its key, as in `https://arb-mainnet.g.alchemy.com/
 
 The keeper connects to any JSON-RPC provider (Alchemy, Infura, QuickNode, your own node). It needs
 `eth_call` state overrides to measure rewards before sending (`doctor` checks), and `eth_getLogs` over
-`rpc.logChunk` blocks. Prices come from Pyth Pro: give it your Pyth Pro API key (`prices.token`), which
-Pyth's own endpoints require, or the URL of a Pyth Pro compatible service. Full guide:
+`rpc.logChunk` blocks. On the official Arbitrum Sepolia testnet it reads prices from the testnet's own
+price signer, with no key, unless the config names another endpoint: that deployment trusts the signer
+in place of Pyth. On a deployment that reads Pyth Pro (mainnet), give it your Pyth Pro API key
+(`prices.token`), which Pyth's own endpoints require, or the URL of a Pyth Pro compatible service. Full guide:
 [packages/keeper](packages/keeper/README.md).
 
 ## Frontends

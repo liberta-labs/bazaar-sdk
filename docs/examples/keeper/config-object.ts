@@ -13,11 +13,11 @@ function env(name: string): string {
 // parseConfig does not read .env, fill ${NAME} references or apply the file's secrets rule: the
 // object is used as given, so take secrets from the environment (or a secret store) yourself.
 const cfg = parseConfig({
-  network: "arbitrum-sepolia",
-  factory: "0x0000000000000000000000000000000000000000",
+  network: "arbitrum-sepolia", // its official factory, since none is named
   rpc: { http: env("RPC_HTTP_URL") },
   subgraph: { url: "none" },
-  prices: { endpoint: "pyth", token: env("PYTH_PRO_TOKEN") }, // channel defaults to fixed_rate@200ms
+  // prices left out: on the official testnet, its own price signer, which needs no key. On a
+  // deployment that reads Pyth Pro: prices: { endpoint: "pyth", token: env("PYTH_PRO_TOKEN") }.
   wallets: {
     default: { type: "keystore", path: "/srv/keeper/keys/default.json", password: env("KEEPER_KEYSTORE_PASSWORD") },
     fast: { type: "privateKey", key: env("KEEPER_FAST_KEY") },

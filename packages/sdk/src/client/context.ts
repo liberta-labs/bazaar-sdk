@@ -12,6 +12,7 @@ import { installUserMessages } from "../errors/messages.js";
 import { officialNetwork } from "../networks.js";
 import type { ProUpdate, SignerCheck } from "../prices/pro.js";
 import { httpSubgraph } from "./history.js";
+import { proPriceSource } from "./prices.js";
 import { verifierSignerCheck } from "./signers.js";
 
 /** Signed Pyth Pro price updates, as the pair's calls carry them. */
@@ -68,6 +69,11 @@ export interface ConnectOptions {
    * ({@link officialNetwork}); connect fails on a chain with no official deployment.
    */
   factory?: Address | null;
+  /**
+   * Where signed price updates come from; null for none. Left out, outside a web page, the official
+   * network's own price service when the factory is that network's official one and its verifier trusts
+   * such a service (the network preset's `prices`: the testnet's signer); none otherwise.
+   */
   prices?: PriceUpdateSource | null;
   /**
    * Bazaar's subgraph, for history; null for none. Left out, the official network's subgraph when the
@@ -92,6 +98,11 @@ export class ConnectError extends Error {
 
 function expectChain(chainId: number, expected: number | undefined): void {
   if (expected !== undefined && chainId !== expected) throw new ConnectError(`connected to chain ${chainId}, expected ${expected}`);
+}
+
+/** Whether this code runs in a web page, where everything it holds is public. */
+function inPage(): boolean {
+  return typeof (globalThis as { document?: unknown }).document !== "undefined";
 }
 
 /** The official factory on `chainId`, for a connection that names none. */
@@ -120,16 +131,17 @@ export async function connect(opts: ConnectOptions): Promise<BazaarContext> {
   expectChain(chainId, opts.chainId);
   if (!res.every(([ok]) => ok)) throw new ConnectError(`${factory} does not answer as a Bazaar factory on chain ${chainId}`);
   const [lens, terminator, oracle, usdc] = res.map(([, data], i) => f.decode<Address>(names[i]!, data));
-  if (opts.checkSigners !== false) opts.prices?.useSignerCheck?.(verifierSignerCheck(chain, oracle!));
+  const network = officialNetwork(chainId);
+  const official = network !== null && getAddress(network.factory) === factory;
+  // Left out, prices come from the official deployment's own price service where its verifier trusts
+  // one in place of Pyth's (the testnet's signer), since Pyth's updates do not verify there. A web page
+  // keeps none: it shows the board's prices and sends its priced calls through a relayer.
+  const prices =
+    opts.prices !== undefined ? opts.prices : official && network.prices && !inPage() ? proPriceSource({ ...network.prices }) : null;
+  if (opts.checkSigners !== false) prices?.useSignerCheck?.(verifierSignerCheck(chain, oracle!));
   // The official subgraph indexes the official deployment alone: any other factory gets none unless
   // one is given, rather than another deployment's history.
-  const network = officialNetwork(chainId);
-  const subgraph =
-    opts.subgraph !== undefined
-      ? opts.subgraph
-      : network?.subgraphUrl && getAddress(network.factory) === factory
-        ? httpSubgraph(network.subgraphUrl)
-        : null;
+  const subgraph = opts.subgraph !== undefined ? opts.subgraph : official && network.subgraphUrl ? httpSubgraph(network.subgraphUrl) : null;
   return {
     chain,
     chainId,
@@ -138,7 +150,7 @@ export async function connect(opts: ConnectOptions): Promise<BazaarContext> {
     terminator: terminator!,
     oracle: oracle!,
     usdc: usdc!,
-    prices: opts.prices ?? null,
+    prices,
     subgraph,
     integrator: opts.integrator ? getAddress(opts.integrator) : ZERO_ADDRESS,
     checkSigners: opts.checkSigners !== false,

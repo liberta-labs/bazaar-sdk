@@ -318,7 +318,9 @@ its one-second archive, the symbols registry, and `GET /health` (the signer's ad
 state). Point keepers at it with `prices.endpoint`, and the bots and the relayer with `PRICE_ENDPOINT`.
 
 Only a deployment whose verifier trusts the key's address accepts its updates: the contracts'
-Arbitrum Sepolia config deploys one when `SEPOLIA_PRICE_SIGNER` holds that address. A feed is live
+Arbitrum Sepolia config deploys one when `SEPOLIA_PRICE_SIGNER` holds that address. The official
+testnet's own signer runs at `https://bazaar-price-signer.fly.dev` (`TESTNET_PRICE_SIGNER`), and its
+registry and `/health` answer web pages on any origin. A feed is live
 while its schedule is open and Hyperliquid answers; otherwise its updates carry its last price forward
 with the time it went quiet, which every consumer reads as stale. The confidence is half the spread
 between Hyperliquid's impact prices, kept between 1 and 100 basis points of the price.

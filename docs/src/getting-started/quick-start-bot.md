@@ -16,7 +16,9 @@ prices, events, nonces, many orders at once.
   the deployment's network.
 - An RPC URL. Any JSON-RPC provider works; a key inside the URL (Alchemy's `/v2/<key>`, a `?key=`
   query) is never printed by the SDK.
-- A Pyth Pro API key, for signed Pyth prices. A server may hold the key itself.
+- For prices, nothing on the official Arbitrum Sepolia testnet: the bot reads the testnet's own price
+  signer, which needs no key. On a deployment that reads Pyth Pro (mainnet), a Pyth Pro API key; a
+  server may hold the key itself.
 - Node 22 or later if the bot streams prices (the stream runs over the global `WebSocket`); on Node 20
   give the price client a WebSocket constructor, such as the `ws` package's.
 - The deployment's factory address, from Bazaar's
@@ -26,8 +28,7 @@ The script reads them from the environment:
 
 ```bash
 RPC_URL=https://arb-sepolia.g.alchemy.com/v2/...
-BAZAAR_FACTORY=0x...
-PYTH_PRO_API_KEY=...
+BAZAAR_FACTORY=0x...          # the testnet's official factory, from the Bazaar docs
 BOT_PRIVATE_KEY=0x...
 MARKET=ETH/USD                # optional
 ```
@@ -56,9 +57,11 @@ leaves it.
 
 With a URL as its `transport`, the SDK reads through its own JSON-RPC client: 25 requests a second at
 most, a 30-second timeout, and up to three retries with doubling delays on transient failures (never
-on a send). `prices` holds the Pyth Pro token; on a server it can be the API key itself, sent as
-`Authorization: Bearer <key>`. [Connecting](../sdk/connecting.md) has every option, and how to change
-those defaults with a `JsonRpc` of your own.
+on a send). `prices` is left out: connected to the official testnet's factory, the bot reads signed
+prices from the testnet's own price signer, with no key. Against a deployment that reads Pyth Pro
+(mainnet), add `prices: { token }` with your Pyth Pro API key, sent as `Authorization: Bearer <key>`.
+[Connecting](../sdk/connecting.md) has every option, and how to change those defaults with a `JsonRpc`
+of your own.
 
 The `WalletClient` is what signs and sends. It needs the chain object for the network
 (`viem/chains` has Arbitrum One, Arbitrum Sepolia and Anvil); the script picks it from the chain id
@@ -181,7 +184,8 @@ happened, and a URL is printed with its key masked. A user-facing app shows `err
 | `Error: set RPC_URL in the environment` | A variable is missing. |
 | `ConnectError: 0x... does not answer as a Bazaar factory on chain 421614` | `BAZAAR_FACTORY` is wrong for this RPC's chain. |
 | `HttpError: HTTP 401 from https://.../v2/***: the provider refused the request; check the key in the URL` | The RPC key is wrong. |
-| `ProError: price endpoint refused the request (HTTP 401); check the token (prices.token) and that it covers these feeds and this channel` | The Pyth Pro key is wrong, missing, or not entitled to the market's feeds. |
+| `ProError: price endpoint refused the request (HTTP 401); check the token (prices.token) and that it covers these feeds and this channel` | On a Pyth-priced deployment, the Pyth Pro key is wrong, missing, or not entitled to the market's feeds. |
+| `ConnectError: this call needs a fresh Pyth Pro price: connect with a price source (prices)` | The connection has no prices: `BAZAAR_FACTORY` is not the official testnet's, or the script runs in a web page. Pass `prices`. |
 | `CallError: Deposit 50 USDC as collateral: ...` | The simulation reverted; the rest of the message is the contract's reason (for example, the wallet holds less USDC than the deposit). |
 | `CallError: Buy ...: This order needs $... of collateral ...` | Not enough collateral behind the order. |
 | `InputError: orderType: You already have 32 open limit and stop-limit orders on this market, ...` | The SDK refused the order before building it. |

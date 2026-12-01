@@ -58,7 +58,9 @@ export const PricesConfig = z
   .object({
     /**
      * pyth | the base URL of a Pyth Pro compatible service: one that answers the request API and the
-     * symbols registry at that URL and streams at its `/v1/stream`.
+     * symbols registry at that URL and streams at its `/v1/stream`. Left out of a config, the official
+     * network's own price service where its deployment trusts one (the testnet's signer), else pyth
+     * ({@link defaultPriceEndpoint}).
      */
     endpoint: z.string().default("pyth"),
     /**
@@ -486,6 +488,32 @@ export function missingProKey(p: PricesConfig): string | null {
     return null;
   }
   return [e.restUrl, ...e.streamUrls].some(isPythProPriceEndpoint) ? PRO_KEY_REQUIRED : null;
+}
+
+/**
+ * The `prices.endpoint` a config gets when it names none: the official network's own price service
+ * when the config follows that network's official deployment (its factory left out, or the official one)
+ * and the deployment trusts such a service in place of Pyth (the testnet's signer, which needs no key),
+ * since Pyth's updates do not verify there; `pyth` otherwise.
+ */
+export function defaultPriceEndpoint(network: unknown, factory: unknown): string {
+  const preset = typeof network === "string" && Object.hasOwn(NETWORKS, network) ? NETWORKS[network] : undefined;
+  if (!preset || !preset.official || !preset.factory || !preset.prices) return "pyth";
+  if (factory != null) {
+    if (typeof factory !== "string" || !isAddress(factory, { strict: false })) return "pyth";
+    if (getAddress(factory) !== getAddress(preset.factory)) return "pyth";
+  }
+  return preset.prices.restUrl;
+}
+
+/** `raw` with `prices.endpoint` filled in when the config names none ({@link defaultPriceEndpoint}). */
+export function withDefaultPriceEndpoint(raw: unknown): unknown {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const r = raw as Record<string, unknown>;
+  const prices = r.prices === undefined ? {} : r.prices;
+  if (prices === null || typeof prices !== "object" || Array.isArray(prices)) return raw;
+  if ((prices as Record<string, unknown>).endpoint !== undefined) return raw;
+  return { ...r, prices: { ...prices, endpoint: defaultPriceEndpoint(r.network, r.factory) } };
 }
 
 /**

@@ -57,7 +57,8 @@ regenerated.
 | [`Bazaar`](../sdk/connecting.md) | class | The SDK bound to one connection: `Bazaar.connect(options)`, then `bz.<area>.<function>(...)` with the context already passed. |
 | [`BazaarOptions`](../sdk/connecting.md) | interface | What `Bazaar.connect` takes: `ConnectOptions`, with `prices` also accepted as Pyth Pro client options or a `ProClient`, and `subgraph` as a URL or `{ url, apiKey }`. |
 | [`requirePair`](security.md) | function | `pair`, checksummed, once the context's factory confirms it is one of its pairs (`factory.isPair`); an `InputError` on `pair` otherwise. |
-| [`NetworkPreset`](../sdk/connecting.md) | interface | A built-in network: name, chain id, factory (null until launch), start block, subgraph URL, whether official, and the sequencer URL. |
+| [`NetworkPreset`](../sdk/connecting.md) | interface | A built-in network: name, chain id, factory (null until launch), start block, subgraph URL, whether official, the sequencer URL, and `prices`: the price service its official deployment trusts in place of Pyth (null where it reads Pyth Pro). |
+| [`TESTNET_PRICE_SIGNER`](../sdk/connecting.md#prices) | const | The Arbitrum Sepolia testnet's own price signer's endpoints (Hyperliquid prices, no key): the `arbitrum-sepolia` preset's `prices`, and what a connection or keeper config there reads when it names no price source. |
 | [`NETWORKS`](../sdk/connecting.md) | const | The built-in networks: `arbitrum-one`, `arbitrum-sepolia` and `anvil`. |
 | [`officialNetwork`](../sdk/connecting.md) | function | The network whose official deployment runs on a chain id, or null when that chain has none yet; what `connect` uses when no factory is given. |
 | [`OfficialNetwork`](../sdk/connecting.md) | type | A `NetworkPreset` whose official deployment is live, so its `factory` is an address. |
@@ -69,7 +70,7 @@ regenerated.
 | [`requirePrices`](../sdk/connecting.md) | function | The context's price source; throws `ConnectError` when the context was connected without one. |
 | [`requireSubgraph`](../sdk/connecting.md) | function | The context's subgraph source; throws `ConnectError` when the context was connected without one. |
 | [`PriceUpdateSource`](../sdk/connecting.md) | interface | Signed Pyth Pro price updates, as the pair's calls carry them: `latest`, and optionally `atTick` and `useSignerCheck`. |
-| [`verifierSignerCheck`](../sdk/connecting.md) | function | A `SignerCheck` that asks a deployment's Pyth verifier whether it trusts a signer, keeping each answer briefly. |
+| [`verifierSignerCheck`](../sdk/connecting.md) | function | A `SignerCheck` that asks a deployment's verifier whether it trusts a signer, keeping each answer briefly. |
 | [`VerifierSignerCheckOptions`](../sdk/connecting.md) | interface | Options of `verifierSignerCheck`: `ttl`, `maxAge` and `clock`. |
 | [`VERIFIER_SIGNER_ABI`](../sdk/connecting.md) | const | The verifier's `isValidSigner` view. |
 | [`SubgraphSource`](../sdk/connecting.md) | interface | A GraphQL endpoint serving Bazaar's subgraph. |
@@ -1270,6 +1271,8 @@ See [The Keeper as a Library](../keeper/library.md) for how the pieces fit.
 | [`STREAM_HANDSHAKE_TIMEOUT_MS`](../keeper/configuration.md) | const | Milliseconds a stream connection may take to open before it counts as failed. |
 | [`missingProKey`](../keeper/configuration.md) | function | `PRO_KEY_REQUIRED` when a `prices` section reads from Pyth's own request API or stream endpoints without a token, else null: what config validation refuses under `prices.token`. |
 | [`PRO_KEY_REQUIRED`](../keeper/configuration.md) | const | What a config that reads prices from Pyth's own endpoints without a Pyth Pro API key is told. |
+| [`defaultPriceEndpoint`](../keeper/configuration.md#prices) | function | The `prices.endpoint` a config gets when it names none: the network's own price service when the config follows the official deployment of a network that has one (the testnet's signer), else `pyth`. |
+| [`withDefaultPriceEndpoint`](../keeper/configuration.md#prices) | function | A raw config with `prices.endpoint` filled in when it names none; `parseConfig` applies it. |
 | [`PRICES_API_KEY_MESSAGE`](../keeper/troubleshooting.md) | const | What a config that still holds `prices.apiKey` is told: the setting, the key it takes and the endpoints it may go to. |
 | [`hermesEndpointProblem`](../keeper/troubleshooting.md) | function | Why a price endpoint setting's URL must not be used (it names Hermes, a Pyth Core service the Pyth Pro token must not go to), or null. |
 | [`UNCHECKED_SIGNERS_WARNING`](../keeper/configuration.md) | const | What the keeper logs at start, and doctor shows, while `prices.checkSigners` is off. |

@@ -4,7 +4,7 @@ import { factory as factoryCodec } from "../src/chain/codec.js";
 import type { Transport } from "../src/chain/rpc.js";
 import { Bazaar } from "../src/client/bazaar.js";
 import { ConnectError, type SubgraphSource, connect } from "../src/client/context.js";
-import { NETWORKS, officialNetwork } from "../src/networks.js";
+import { NETWORKS, TESTNET_PRICE_SIGNER, officialNetwork } from "../src/networks.js";
 
 const SEPOLIA = NETWORKS["arbitrum-sepolia"]!;
 const OFFICIAL = getAddress(SEPOLIA.factory!);
@@ -90,5 +90,45 @@ describe("connect's subgraph default", () => {
     expect((await Bazaar.connect({ transport, subgraph: null })).ctx.subgraph).toBeNull();
     const mine: SubgraphSource = { query: async () => ({}) as never };
     expect((await connect({ transport, subgraph: mine })).subgraph).toBe(mine);
+  });
+});
+
+describe("connect's price default", () => {
+  const BTC = `0x${"0".repeat(63)}1` as Hex;
+
+  /** The request URLs and Authorization headers a price read from `prices` sends. */
+  async function requestsOf(prices: { prints?: (ids: readonly Hex[]) => Promise<unknown> } | null): Promise<[string, string | null][]> {
+    const sent: [string, string | null][] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      sent.push([String(url), new Headers(init?.headers).get("authorization")]);
+      return new Response("{}", { headers: { "content-type": "application/json" } });
+    });
+    await prices?.prints?.([BTC]).catch(() => undefined);
+    return sent;
+  }
+
+  it("reads the official testnet's own price signer, with no key, when prices are left out", async () => {
+    expect(SEPOLIA.prices).toBe(TESTNET_PRICE_SIGNER);
+    const ctx = await connect({ transport: chainWith(SEPOLIA.chainId, [OFFICIAL]) });
+    expect(ctx.prices).not.toBeNull();
+    expect(await requestsOf(ctx.prices as never)).toEqual([[`${TESTNET_PRICE_SIGNER.restUrl}/v1/latest_price`, null]]);
+    const bz = await Bazaar.connect({ transport: chainWith(SEPOLIA.chainId, [OFFICIAL]), factory: OFFICIAL.toLowerCase() as Address });
+    expect(await requestsOf(bz.ctx.prices as never)).toEqual([[`${TESTNET_PRICE_SIGNER.restUrl}/v1/latest_price`, null]]);
+  });
+
+  it("gives any other factory, an explicit null and a web page none", async () => {
+    expect((await connect({ transport: chainWith(SEPOLIA.chainId, [FORK]), factory: FORK })).prices).toBeNull();
+    const transport = chainWith(SEPOLIA.chainId, [OFFICIAL]);
+    expect((await connect({ transport, prices: null })).prices).toBeNull();
+    expect((await Bazaar.connect({ transport, prices: null })).ctx.prices).toBeNull();
+    // A page shows the board's prices and relays its priced calls, as before.
+    vi.stubGlobal("document", {});
+    expect((await connect({ transport })).prices).toBeNull();
+    expect((await Bazaar.connect({ transport })).ctx.prices).toBeNull();
+  });
+
+  it("keeps a source it is given", async () => {
+    const mine = { latest: async () => ({ update: [], publishTime: 0 }) };
+    expect((await connect({ transport: chainWith(SEPOLIA.chainId, [OFFICIAL]), prices: mine })).prices).toBe(mine);
   });
 });

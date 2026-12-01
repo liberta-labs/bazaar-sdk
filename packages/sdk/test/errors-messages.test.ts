@@ -161,7 +161,7 @@ describe("user messages", () => {
       expect(d.hint).toBe(VERIFIER_REASON_HINTS[msg]);
       expect(errorMessage(new RpcError(3, "execution reverted", reason(msg)))).toBe(text);
     }
-    expect(decodeError(reason("invalid signer")).message).toBe("The price update was signed by a key Pyth no longer accepts. Rebuild the transaction with a current price update.");
+    expect(decodeError(reason("invalid signer")).message).toBe("The price update was signed by a key this deployment's verifier does not accept. Rebuild the transaction with a current update from the price source it trusts.");
     // any other reason string is shown as it is
     const other = decodeError(reason("ERC20: transfer amount exceeds balance"));
     expect([other.message, other.hint]).toEqual(["ERC20: transfer amount exceeds balance", "ERC20: transfer amount exceeds balance"]);

@@ -17,7 +17,25 @@ export interface NetworkPreset {
   readonly official: boolean;
   /** the sequencer's own submission endpoint, where the network has one */
   readonly sendUrl: string | null;
+  /**
+   * The Pyth Pro compatible service whose key the official deployment's verifier trusts in place of
+   * Pyth's, such as the testnet's own price signer; null where the deployment reads Pyth Pro itself,
+   * which serves only the holder of an API key. A connection to the official deployment that names no
+   * price source, and a keeper config that names no `prices.endpoint`, read from it.
+   */
+  readonly prices: ProEndpoints | null;
 }
+
+/**
+ * The Arbitrum Sepolia testnet's own price signer: Hyperliquid prices signed with the key the official
+ * testnet deployment's verifier trusts, served with Pyth Pro's API and needing no token. Updates Pyth
+ * signs do not verify on that deployment.
+ */
+export const TESTNET_PRICE_SIGNER: ProEndpoints = {
+  streamUrls: ["wss://bazaar-price-signer.fly.dev/v1/stream"],
+  restUrl: "https://bazaar-price-signer.fly.dev",
+  symbolsUrl: "https://bazaar-price-signer.fly.dev",
+};
 
 export const NETWORKS: Readonly<Record<string, NetworkPreset>> = {
   "arbitrum-one": {
@@ -28,6 +46,7 @@ export const NETWORKS: Readonly<Record<string, NetworkPreset>> = {
     subgraphUrl: null,
     official: true,
     sendUrl: "https://arb1-sequencer.arbitrum.io/rpc",
+    prices: null,
   },
   "arbitrum-sepolia": {
     name: "arbitrum-sepolia",
@@ -37,6 +56,7 @@ export const NETWORKS: Readonly<Record<string, NetworkPreset>> = {
     subgraphUrl: "https://api.studio.thegraph.com/query/1764016/bazaar-arbitrum-sepolia/v0.2.0",
     official: true,
     sendUrl: null,
+    prices: TESTNET_PRICE_SIGNER,
   },
   anvil: {
     name: "anvil",
@@ -46,6 +66,7 @@ export const NETWORKS: Readonly<Record<string, NetworkPreset>> = {
     subgraphUrl: null,
     official: false,
     sendUrl: null,
+    prices: null,
   },
 };
 

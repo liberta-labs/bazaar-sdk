@@ -6,7 +6,7 @@
  *     const bz = await Bazaar.connect({
  *       transport: "https://arb1.example/rpc",    // or an EIP-1193 provider, or a viem client
  *       factory: "0x...",
- *       prices: { token: process.env.PYTH_PRO_TOKEN }, // Pyth Pro, on a server; or any PriceUpdateSource
+ *       prices: { token: process.env.PYTH_PRO_TOKEN }, // Pyth Pro, on a server; left out on the testnet
  *       subgraph: "https://subgraph.example/...", // optional: history
  *       integrator: "0xYourFrontend",             // optional: your referral fee address
  *     });
@@ -17,8 +17,10 @@
  *     const sim = await bz.simulate(call);        // explained before anything is signed
  *     if (sim.ok) await bz.send(wallet, call);    // wallet: an EIP-1193 provider that signs for `user`
  *
- * A web page holds no Pyth Pro key: it connects without `prices`, and its trades go through a relayer
- * that attaches the price (`bz.relay.signRelayed`).
+ * On the official Arbitrum Sepolia testnet, a connection outside a web page that leaves `prices` out
+ * reads from the testnet's own price signer, with no key (`TESTNET_PRICE_SIGNER`): that deployment
+ * trusts it in place of Pyth. A web page holds no Pyth Pro key: it connects without `prices`, and its
+ * trades go through a relayer that attaches the price (`bz.relay.signRelayed`).
  *
  * Every context-first function of each area is here with the context already bound
  * (`bz.trade.createOrder(...)` is `trade.createOrder(bz.ctx, ...)`). The pure helpers (packing,
@@ -71,7 +73,9 @@ export interface BazaarOptions extends Omit<ConnectOptions, "prices" | "subgraph
    * API key), a {@link ProClient}, or any PriceUpdateSource. A client for Pyth's own endpoints, the
    * default ones, needs the key: options without it throw an InputError on `prices.token`, and so do
    * options with it in a web page, where it would be public. A page leaves `prices` out and sends its
-   * priced calls through a relayer, or points `restUrl` and `streamUrls` at a proxy of its own.
+   * priced calls through a relayer, or points `restUrl` and `streamUrls` at a proxy of its own. Left out
+   * outside a web page, the official network's own price service where its deployment trusts one in
+   * place of Pyth (the testnet's signer, which needs no key), and none elsewhere; null for none.
    */
   prices?: PriceUpdateSource | ProClient | ProClientOptions | null;
   /**
@@ -108,7 +112,9 @@ const PRICES_SHAPE =
  * a URL, or `{ url, apiKey }`, would otherwise become a client of Pyth's default endpoints without a
  * token, which fails later and far less clearly.
  */
-function priceSource(p: BazaarOptions["prices"]): PriceUpdateSource | null {
+function priceSource(p: BazaarOptions["prices"]): PriceUpdateSource | null | undefined {
+  // Left out, connect supplies the official network's own price service, where it has one.
+  if (p === undefined) return undefined;
   if (!p) return null;
   if (p instanceof ProClient) return pricesNs.proPriceSource(p);
   const v: unknown = p;

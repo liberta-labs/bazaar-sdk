@@ -35,7 +35,7 @@ the market list loads on the first `listMarkets` (or anything that resolves a ma
 | `factory` | `Address \| null` | the chain's official factory | The deployment's `BazaarFactory`. Everything else is read from it. Left out, the official factory of the chain the transport is on, from the SDK's network presets (`officialNetwork(chainId)`), which match Bazaar's [deployments page](https://docs.bazaar.finance/reference/networks.html); on a chain with no official deployment (at present every chain but Arbitrum Sepolia) connect throws a `ConnectError`. Name a factory to use any other deployment: anyone can deploy a fork. |
 | `chainId` | `number` | none | Refuse to connect on any other chain. |
 | `prices` | `ProClientOptions \| ProClient \| PriceUpdateSource \| null` | `null` | Where signed Pyth Pro updates come from. Options (`{ token, ... }`) or a `ProClient` are made into a `proPriceSource`. Without one the connection is read-only for prices: every call that carries a price throws a `ConnectError`. See [Prices](#prices). |
-| `checkSigners` | `boolean` | `true` | Have the price source use only updates signed by a signer the deployment's Pyth verifier trusts. See [Prices](#prices). |
+| `checkSigners` | `boolean` | `true` | Have the price source use only updates signed by a signer the deployment's verifier trusts. See [Prices](#prices). |
 | `subgraph` | `string \| { url, apiKey? } \| SubgraphSource \| null` | the official subgraph, for the official factory | Bazaar's subgraph. A string or `{ url, apiKey }` is made into an `httpSubgraph`. Left out, the network's official subgraph when the factory is its official one, and none for any other factory; `null` for none. Needed only for history (and for market descriptions in the market list). See [The Subgraph](#the-subgraph). |
 | `integrator` | `Address \| null` | the zero address | Named on every order this connection creates; earns the integrator fee on their fills. See [The Integrator Address](#the-integrator-address). |
 
@@ -117,6 +117,16 @@ position, an insurance exit) carry a signed Pyth Pro update, fetched from the co
 `PriceUpdateSource` when the call is built. Reads use it too: the market list takes labels from Pyth
 Pro's symbols registry, and snapshots ask the source for the price of trading-hours markets to tell
 whether their venue is open.
+
+**Which prices a deployment takes.** A deployment's verifier accepts only updates signed by a key it
+trusts. One that reads Pyth Pro (mainnet) trusts Pyth's signers. The official Arbitrum Sepolia testnet
+trusts its own price signer instead, which serves Hyperliquid's prices with Pyth Pro's API, needs no
+key, and is the `arbitrum-sepolia` preset's `prices` (`TESTNET_PRICE_SIGNER`,
+`https://bazaar-price-signer.fly.dev`); updates Pyth signs do not verify there. So a connection to the
+testnet's official factory that leaves `prices` out reads from that signer, outside a web page: a bot,
+keeper or script needs no Pyth key there. A web page that leaves `prices` out still has none, as
+below, and `prices: null` asks for none anywhere. To name the signer yourself (for another factory
+that trusts it, say), pass `prices: { ...TESTNET_PRICE_SIGNER }`.
 
 Pyth Pro serves prices only to the holder of an **API key**, presented on every request and every
 stream connection. A server (a bot, a keeper, a relayer) holds the key. A browser must not: code in a

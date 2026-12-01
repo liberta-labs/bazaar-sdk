@@ -9,8 +9,10 @@ Before you start, have at hand:
 
 - an Arbitrum RPC URL that supports `eth_call` state overrides (most hosted providers' URLs carry
   your API key; the wizard keeps them out of the config file);
-- a Pyth Pro API key (from Pyth; a Pyth Core or Hermes key does not work), which Pyth's own price
-  endpoints require, or the URL of another Pyth Pro compatible price service;
+- for prices, nothing on the official Arbitrum Sepolia testnet, whose own price signer needs no key;
+  on a deployment that reads Pyth Pro, a Pyth Pro API key (from Pyth; a Pyth Core or Hermes key does
+  not work), which Pyth's own price endpoints require, or the URL of another Pyth Pro compatible price
+  service;
 - the factory address of the Bazaar deployment you want to keep, unless it is the official
   Arbitrum Sepolia testnet, whose preset carries it (there is no mainnet deployment yet);
 - a little ETH on that network for gas.
@@ -104,11 +106,14 @@ from the factory's deployment block; later starts resume from the snapshot eithe
 
 | Answer | Asks | Writes |
 |---|---|---|
+| This network's own price service, no key (offered first on the official Arbitrum Sepolia testnet, whose deployment trusts its own price signer in place of Pyth) | nothing | `prices.endpoint: https://bazaar-price-signer.fly.dev` |
 | Pyth Pro, with my Pyth Pro API key | the key (hidden), always | `prices.endpoint: pyth`, `prices.token: ${PYTH_PRO_TOKEN}` |
 | Custom Pyth Pro compatible URL (bazaar mock-prices, a proxy) | the URL (on Anvil, default `http://127.0.0.1:8787`); then, for one of Pyth's own URLs, the Pyth Pro API key; for any other, whether it needs an access token, and the token | `prices.endpoint: ${PRICE_ENDPOINT_URL}`, and `prices.token: ${PYTH_PRO_TOKEN}` for Pyth's own URL, or `prices.token: ${PRICE_TOKEN}` if another needs one |
 
 Pyth's own endpoints serve prices only to the holder of a Pyth Pro API key, so the wizard asks for the
-key whenever the endpoint is Pyth's, and a config without it does not load.
+key whenever the endpoint is Pyth's, and a config without it does not load. On the official testnet
+pick the network's own price service: that deployment verifies only its own signer's updates, so a
+keeper reading Pyth's would have every priced call refused.
 
 It then reads an ETH/USD print (Pyth Pro feed 2) from the request API to check the endpoint and the
 token: `✔ ETH/USD print 3,012.45`, or a warning (`⚠ could not read a print yet: …`) that does not stop
@@ -190,8 +195,7 @@ subgraph:
   url: default
 
 prices:
-  endpoint: pyth
-  token: ${PYTH_PRO_TOKEN}
+  endpoint: https://bazaar-price-signer.fly.dev
 
 wallets:
   default:
@@ -224,7 +228,6 @@ and the `.env` beside it, owner-only (mode 0600) where the file system has POSIX
 
 ```bash
 RPC_HTTP_URL=https://arb-sepolia.g.alchemy.com/v2/your-key
-PYTH_PRO_TOKEN=your-pyth-pro-api-key
 KEEPER_KEYSTORE_PASSWORD=your-password
 ```
 

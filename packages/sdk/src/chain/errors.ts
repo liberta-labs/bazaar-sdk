@@ -119,7 +119,7 @@ export const KEEPER_HINTS: Readonly<Record<string, string>> = {
  */
 export const VERIFIER_REASON_HINTS: Readonly<Record<string, string>> = {
   "invalid signer":
-    "Pyth's verifier does not trust the address that signed an update: Pyth has retired that signer, or the update is not Pyth's. An archived update it signed can never verify again; a settlement that needs one reaches the stored price once its last resort opens.",
+    "The deployment's verifier does not trust the address that signed an update: that signer was retired, or the update comes from a source the verifier does not trust (Pyth's, on a deployment such as the testnet that trusts its own price signer). An archived update it signed can never verify again; a settlement that needs one reaches the stored price once its last resort opens.",
   "invalid signature":
     "An update's signature recovers to no address: the update is corrupted.",
   "Insufficient fee provided":

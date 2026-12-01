@@ -4,7 +4,7 @@ import { type Server, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Chain, PYTH_PRO } from "@liberta-labs/bazaar-sdk";
+import { Chain, PYTH_PRO, TESTNET_PRICE_SIGNER } from "@liberta-labs/bazaar-sdk";
 import type { Command } from "commander";
 import { parse as parseDotenv } from "dotenv";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -1582,6 +1582,47 @@ describe("wizard", () => {
       expect(cfg.jobs.triggers?.markets).toEqual([BTC, RELISTED]);
       expect(cfg.jobs.collect).toMatchObject({ thresholdUsd: 5, forwardTo: "0x90F79bf6EB2c4f870365E785982E1f101E93b906" });
       expect(cfg.state.dir).toBe(join(dir, "state"));
+    } finally {
+      clearEnv();
+    }
+  });
+
+  it("on the official testnet, offers its own price service first and writes it with no key", async () => {
+    const dir = tempDir();
+    const cfgPath = join(dir, "bazaar-keeper.yaml");
+    const ks = join(dir, "keeper.json");
+    writeFileSync(ks, "{}", "utf8");
+    const s = scripted([
+      ["select", "Network", "arbitrum-sepolia"],
+      ["input", "RPC URL", "https://sepolia.example/rpc"],
+      ["select", "Subgraph", "none"],
+      ["select", "Price endpoint", "network"],
+      ["select", "Keeper wallet", "keystore"],
+      ["input", "Keystore file", ks],
+      ["confirm", "Store the keystore password in .env", false],
+      ["checkbox", "Jobs to run automatically", []],
+    ]);
+    const offered: unknown[] = [];
+    const prompts: Prompts = {
+      ...s.prompts,
+      select: async <T>(q: { message: string; choices: readonly PromptChoice<T>[] }) => {
+        if (q.message.startsWith("Price endpoint")) offered.push(...q.choices.map((c) => c.value));
+        return s.prompts.select(q);
+      },
+    };
+    const { d } = deps({ prompts, chainId: async () => 421614 });
+    await runWizard(cfgPath, d);
+    expect(s.done()).toBe(true);
+    expect(offered).toEqual(["network", "pyth", "custom"]);
+    const yaml = readFileSync(cfgPath, "utf8");
+    expect(yaml).toContain(`prices:\n  endpoint: ${TESTNET_PRICE_SIGNER.restUrl}\n\n`);
+    expect(yaml).not.toContain("token:");
+    expect(readFileSync(join(dir, ".env"), "utf8")).toBe("RPC_HTTP_URL=https://sepolia.example/rpc\n");
+    clearEnv();
+    try {
+      const cfg = loadConfig(cfgPath);
+      expect(cfg.prices.endpoint).toBe(TESTNET_PRICE_SIGNER.restUrl);
+      expect(cfg.prices.token ?? null).toBeNull();
     } finally {
       clearEnv();
     }

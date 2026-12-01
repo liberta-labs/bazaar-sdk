@@ -105,21 +105,28 @@ find open termination claims, insurer votes and listings.
 
 ## `prices`
 
-Prices come from Pyth Pro: signed updates the keeper attaches to its calls and the pair's oracle has
-verified on chain. Pyth's own endpoints serve prices only to the holder of a Pyth Pro API key, which
-you get from Pyth: a config that reads prices from them without one is refused when it loads
-(`prices.token: Pyth's own price endpoints serve prices only to the holder of a Pyth Pro API key: …`).
+Prices are signed updates in Pyth Pro's format, which the keeper attaches to its calls and the
+deployment's verifier checks on chain. Which signer that verifier trusts decides where they come from:
+
+- **The official Arbitrum Sepolia testnet** trusts its own price signer, which serves Hyperliquid's
+  prices with Pyth Pro's API at `https://bazaar-price-signer.fly.dev` and needs no key. A config that
+  follows that deployment and names no `prices.endpoint` reads from it. Updates Pyth signs do not
+  verify there, so `pyth` is no use on it.
+- **A deployment that reads Pyth Pro** (mainnet) trusts Pyth's signers. Pyth's own endpoints serve
+  prices only to the holder of a Pyth Pro API key, which you get from Pyth: a config that reads prices
+  from them without one is refused when it loads (`prices.token: Pyth's own price endpoints serve
+  prices only to the holder of a Pyth Pro API key: …`).
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `endpoint` | string | `pyth` | `pyth` (Pyth's own Pyth Pro endpoints, with your Pyth Pro API key), or the `http(s)` base URL of a Pyth Pro compatible service |
+| `endpoint` | string | the network's own price service when the config follows the official deployment of a network that has one (the testnet's signer), else `pyth` | `pyth` (Pyth's own Pyth Pro endpoints, with your Pyth Pro API key), or the `http(s)` base URL of a Pyth Pro compatible service |
 | `token` | string | none | the Pyth Pro API key, sent as `Authorization: Bearer <token>`. A `${NAME}` reference. Required wherever the request API or a stream endpoint is Pyth's own (an empty or blank one counts as none); a compatible service (a proxy that adds the key, `bazaar mock-prices`) may need none |
 | `channel` | `real_time` \| `fixed_rate@50ms` \| `fixed_rate@200ms` \| `fixed_rate@1000ms` | `fixed_rate@200ms` | the channel the keeper streams and polls. Keep a fixed-rate one to liquidate on closed markets: it is what guarantees an update every interval, the latest update such a liquidation carries (**The channel**, below) |
 | `streamUrls` | list of strings, at least one | the endpoint's | the WebSocket stream endpoints, in place of the endpoint's own; the keeper connects to every one |
 | `restUrl` | string | the endpoint's | the request API's base URL (`/v1/latest_price`, `/v1/price`), in place of the endpoint's own |
 | `symbolsUrl` | string | the endpoint's | the symbols registry's base URL (`/v1/symbols`), in place of the endpoint's own |
 | `headers` | map of string | `{}` | extra request headers for the request API and the stream connections (a proxy's, say); each value a `${NAME}` reference, optionally after a scheme (`Bearer ${NAME}`) |
-| `checkSigners` | boolean | `true` | use only updates signed by a signer the deployment's Pyth verifier trusts |
+| `checkSigners` | boolean | `true` | use only updates signed by a signer the deployment's verifier trusts |
 | `signerCheckIntervalSeconds` | number ≥ 0 | `10` | with `checkSigners`, take a streamed update unchecked once a second endpoint delivers the same bytes, and check a random sample of those, about one per this many seconds; `0` checks every update |
 | `allowInsecure` | boolean | `false` | send the token, the headers, and a user name, password or query a URL holds, over plain `http`/`ws` to an endpoint on another machine. Refused by default; an endpoint on this machine (exactly `localhost`, `127.0.0.0/8` or `[::1]`) never needs it |
 | `stream` | boolean | `true` | follow the WebSocket price stream; when off, poll the request API for the latest price |
@@ -175,7 +182,7 @@ interval, so keep one if the keeper should liquidate on closed markets. A feed P
 the chosen channel, or that the token does not cover, gets no print; the keeper warns once per feed
 and its markets get no price.
 
-**`checkSigners`.** Once the deployment is read, the keeper asks its Pyth verifier whether it trusts
+**`checkSigners`.** Once the deployment is read, the keeper asks its verifier whether it trusts
 the signer of each update (`isValidSigner`, each answer kept for a minute) and takes no price from an
 update signed by anyone else: a stream endpoint that sends one is dropped and reconnected while the
 others keep delivering, and a request API response that carries one is refused whole. The chain
@@ -408,10 +415,10 @@ subgraph:
   url: ${SUBGRAPH_URL:-none}     # a Bazaar subgraph if SUBGRAPH_URL is set, else index from logs
 
 prices:
-  endpoint: pyth                 # Pyth Pro; or ${PRICE_ENDPOINT_URL} for another Pyth Pro compatible service
+  endpoint: pyth                 # Pyth Pro (left out on the official testnet: its own signer, no key)
   token: ${PYTH_PRO_TOKEN}       # your Pyth Pro API key: Pyth's own endpoints serve no one without it
   channel: fixed_rate@200ms
-  checkSigners: true             # only updates signed by a signer the deployment's Pyth verifier trusts
+  checkSigners: true             # only updates signed by a signer the deployment's verifier trusts
   stream: true
   streamIdleTimeoutSeconds: 10
   sendMarginSeconds: 1.0

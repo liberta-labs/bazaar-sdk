@@ -146,9 +146,10 @@ URL in frontend code is a key you have published.
 - **Prices.** Leave prices out and send orders through a relayer that attaches the update, or point
   `prices` at a proxy of your own that adds the key ([Connecting](../sdk/connecting.md#prices)). The
   SDK refuses a Pyth Pro key in a web page; the key never leaves your server.
-- **Whose prices.** Every price is read from Pyth's signed update, and a connection refuses updates
-  not signed by a signer the deployment's Pyth verifier trusts, so a compromised endpoint or proxy can
-  withhold prices but cannot make the page show, or a call carry, one Pyth did not sign.
+- **Whose prices.** Every price is read from a signed update, and a connection refuses updates not
+  signed by a signer the deployment's verifier trusts (Pyth's, or on the official testnet its own price
+  signer), so a compromised endpoint or proxy can withhold prices but cannot make the page show, or a
+  call carry, one that signer did not sign.
 - **Subgraph.** The same applies to `subgraph: { url, apiKey }`: in a browser, use a gateway key
   restricted to your domain, or a proxy.
 - **RPC.** In a browser, use the user's wallet as the transport (`transport: window.ethereum`), or an
