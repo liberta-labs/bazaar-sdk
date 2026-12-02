@@ -285,6 +285,7 @@ Order specs, checks and packing, with no chain read except the `read*` functions
 | [`orders.describeOrder`](../sdk/orders.md) | function | One line for a confirmation screen: "Buy 1.5 at 2000 (limit, GTC, post-only)". |
 | [`orders.amendIdWord`](../sdk/managing-orders.md) | function | An amendment's id word, exactly as BazaarPairLens.amendIdWord / bestEffortAmendIdWord pack it: the order id in bits 0-63, hints in bits 64-127 and 128-191, the best-effort flag in bit 192. |
 | [`orders.unpackAmendIdWord`](../sdk/managing-orders.md) | function | The fields of an id word. |
+| [`orders.bestEffortCancelId`](../sdk/managing-orders.md) | function | An order's best-effort cancel id, exactly as BazaarPairLens.bestEffortCancelId packs it: the order id with CANCEL_BEST_EFFORT_BIT set. |
 | [`orders.encodeAmends`](../sdk/managing-orders.md) | function | The flat `amends` array amendOrders takes and AmendOrders signs: per amendment its id word, its new price, its new total size. 1 to `MAX_AMENDS_PER_CALL` amendments. |
 | [`orders.decodeAmends`](../sdk/managing-orders.md) | function | The amendments a flat `amends` array holds (for a relayer showing or checking a signed batch). |
 | [`orders.readOrderState`](../sdk/orders.md) | function, bz | The account facts the creation checks need, in one batched read. |
@@ -301,6 +302,7 @@ Order specs, checks and packing, with no chain read except the `read*` functions
 | [`orders.MAX_AMENDS_PER_CALL`](../sdk/orders.md) | const | Amendments per amendOrders call (the per-user cap, so one batch can requote every order). |
 | [`orders.MAX_CANCELS_PER_CALL`](../sdk/managing-orders.md) | const | Order ids per cancelOrders call (BazaarPair.MAX_CANCELS_PER_CALL): every order one account can hold live on a pair, its Limit and StopLimit orders plus a take-profit and a stop-loss. |
 | [`orders.AMEND_BEST_EFFORT_BIT`](../sdk/orders.md) | const | Bit 192 of an amendment's id word: skip the amendment instead of reverting the batch. |
+| [`orders.CANCEL_BEST_EFFORT_BIT`](../sdk/managing-orders.md) | const | Bit 192 of a cancelOrders id, the same bit as the amendment flag (BazaarTypes.CANCEL_BEST_EFFORT_BIT): skip an order that has already ended instead of reverting the batch. |
 | [`orders.CLOSE_POSITION`](../sdk/orders.md) | const | A TakeProfit or StopLoss of this size closes the whole position, whatever it is when it fires. |
 | [`orders.L2_BLOCKS_PER_SECOND`](../sdk/orders.md) | const | Arbitrum produces about four L2 blocks a second; expiries are counted in them. |
 | [`orders.EXPIRY_LANDING_MARGIN_BLOCKS`](../sdk/orders.md) | const | Blocks of slack the SDK adds on top of the minimum lifetime when it checks an expiry: the pair measures the lifetime from the block the transaction lands in, a few seconds after it is built. |

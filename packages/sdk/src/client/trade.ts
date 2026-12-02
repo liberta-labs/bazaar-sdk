@@ -32,6 +32,7 @@ import { requirePair } from "./guard.js";
 import {
   type AccountOrderState,
   type AmendInput,
+  CANCEL_BEST_EFFORT_BIT,
   EXPIRY_LANDING_MARGIN_BLOCKS,
   MAX_CANCELS_PER_CALL,
   MAX_PLACEMENT_DEVIATION_BP,
@@ -612,7 +613,6 @@ export async function amendOrders(ctx: BazaarContext, pair: Address, from: Addre
 
 // ---- cancellation ----
 
-const CANCEL_BEST_EFFORT_BIT = 1n << 192n;
 const cancelOrderId = (idWord: bigint) => idWord & ~CANCEL_BEST_EFFORT_BIT;
 
 /** 1 to MAX_CANCELS_PER_CALL (34) distinct underlying order ids, as cancelOrders takes them. */
@@ -633,8 +633,9 @@ export function checkCancelIds(orderIds: readonly bigint[]): void {
  * the book in the same write and its remaining keeper bounty returns to the trader's claimable
  * balance (claimFees). An order that
  * already ended (filled, expired, auto-canceled) but still holds a bounty can be "canceled" to
- * reclaim it; one with nothing left is refused unless its id has the best-effort bit set, in which
- * case the pair skips it. The bit is kept in calldata but cleared for reads and validation. No margin gate.
+ * reclaim it; one with nothing left is refused unless its id has the best-effort bit set
+ * (orders.bestEffortCancelId), in which case the pair skips it. The bit is kept in calldata but
+ * cleared for reads and validation. No margin gate.
  */
 export async function cancelOrders(ctx: BazaarContext, pair: Address, from: Address, orderIds: readonly bigint[]): Promise<PreparedCall> {
   checkCancelIds(orderIds);

@@ -132,13 +132,28 @@ count toward the 34 as well, so more of them than fit take further calls.
 The builder refuses the following (`trade.checkCancelIds(ids)` runs the list checks alone, with no
 reads):
 
-- an empty list, more than 34 ids, a duplicate, or a non-positive id;
+- an empty list, more than 34 ids, a duplicate (an id and its best-effort form count as the same
+  order), or a non-positive id;
 - an order that does not exist or is not `from`'s;
-- an order that has already ended (filled, expired, auto-canceled) and holds no bounty: "Order #12 is
-  already closed." or "... has already expired.".
+- an order that has already ended (filled, expired, auto-canceled) and holds no bounty, unless its id
+  is best-effort (below): "Order #12 is already closed." or "... has already expired.".
 
 An order that has ended but still holds a bounty in escrow can be "canceled" to reclaim it; the summary
 then says so (`Cancel order #12 (reclaiming its bounty)`).
+
+### Best-effort cancels
+
+A cancel can lose a race: a taker fills the order, a walk or a liquidation cancels it, or it expires
+while the call is in flight. With plain ids, any one of those reverts the whole batch and leaves every
+other order in it open. Pass `orders.bestEffortCancelId(orderId)` instead (the id with bit 192,
+`orders.CANCEL_BEST_EFFORT_BIT`, set, as `BazaarPairLens.bestEffortCancelId` packs it) and the pair
+skips that order, emitting `OrderCancelSkipped`, while the rest of the batch goes through. The builder
+reads and checks the plain order id, keeps the flag in the calldata, and shows the plain number in its
+summary.
+
+The flag only excuses an order that has ended: one that does not exist or is not `from`'s is still
+refused, and an ended order still holding a bounty is refunded either way. In a gasless cancel the flag
+is part of the signed id list, so a relayer can neither set nor clear it.
 
 ## Firing Your Own Trigger Orders
 
@@ -184,7 +199,7 @@ pair: `snap.claimableFees` for one market, `bz.account.portfolio(user)` totals t
 | `InputError` on `limitPrice`: "... would cross the book (best ask 3001.5). Place a new order to trade now." | An amendment cannot take liquidity. |
 | `InputError` on `orderId`: "Order #42 expires too soon to be moved." | Less than about a minute of life left. |
 | `InputError` on `amends`: "At most 32 orders can be amended at once." | Split the batch. |
-| `InputError` on `orderIds`: "Order #12 is already closed." | Nothing left to cancel or reclaim. |
+| `InputError` on `orderIds`: "Order #12 is already closed." | Nothing left to cancel or reclaim. Its best-effort id (`orders.bestEffortCancelId`) is skipped instead of refused. |
 | `InputError` on `orderIds`: "Order #7's trigger ... has not been reached" | The price has not met the trigger yet. |
 | `OrderManagementLib__...` from the simulation | The pair's own refusal; the message says what to change. |
 

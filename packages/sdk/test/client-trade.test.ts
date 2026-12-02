@@ -14,12 +14,14 @@ import {
 import { InputError } from "../src/client/calls.js";
 import {
   AMEND_BEST_EFFORT_BIT,
+  CANCEL_BEST_EFFORT_BIT,
   CLOSE_POSITION,
   NEVER_EXPIRE_BLOCK,
   type OrderInput,
   TimeInForce,
   amendIdWord,
   bestEffortAmendIdWord,
+  bestEffortCancelId,
   buildOrderSpec,
   decodeAmends,
   describeOrder,
@@ -399,6 +401,21 @@ describe("cancelOrders", () => {
     }
     expect((await rejectsInput(cancelOrders(ctx, PAIR, alice.address, [BEST_EFFORT_BIT]))).field).toBe("orderIds");
     expect(fake.callsTo("orders")).toHaveLength(0);
+  });
+
+  it("bestEffortCancelId packs as BazaarPairLens.bestEffortCancelId, and the builder takes it", async () => {
+    expect(CANCEL_BEST_EFFORT_BIT).toBe(1n << 192n);
+    expect(CANCEL_BEST_EFFORT_BIT).toBe(AMEND_BEST_EFFORT_BIT);
+    expect(bestEffortCancelId(7n)).toBe(7n | (1n << 192n));
+    expect(() => bestEffortCancelId(-1n)).toThrow(InputError);
+    expect(() => bestEffortCancelId(1n << 64n)).toThrow(InputError);
+
+    const { fake, ctx } = fakeContext();
+    fake.pair("orders", ([readId]: readonly [bigint]) => readId === 7n ? storedOrder() : storedOrder({ creator: "0x0000000000000000000000000000000000000000" }));
+    fake.lens("triggerBounty", 0n);
+    const call = await cancelOrders(ctx, PAIR, alice.address, [bestEffortCancelId(7n)]);
+    expect(decodeFunctionData({ abi: pairAbi, data: call.data }).args[0]).toEqual([bestEffortCancelId(7n)]);
+    expect(call.summary).toBe("Cancel order #7");
   });
 
   it("checks the ids and the orders, and encodes the direct form", async () => {

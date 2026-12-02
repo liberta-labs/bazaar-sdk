@@ -1,5 +1,5 @@
 // After an order is placed: reading it back, amending, canceling, firing your own triggers, claiming.
-import { Bazaar, InputError, type PreparedCall, errorMessage, formatUnits18, parseUnits18, triggerReached } from "@liberta-labs/bazaar-sdk";
+import { Bazaar, InputError, type PreparedCall, errorMessage, formatUnits18, orders, parseUnits18, triggerReached } from "@liberta-labs/bazaar-sdk";
 import type { Address } from "viem";
 
 const FACTORY: Address = "0x0000000000000000000000000000000000000000";
@@ -67,8 +67,9 @@ try {
 // ANCHOR: cancel
 await run(await bz.trade.cancelOrders(eth.address, user, [42n, 43n]));
 
-// Everything at once: every order an account can hold live fits in one call.
-const ids = snap.orders.map((o) => o.orderId);
+// Everything at once: every order an account can hold live fits in one call. Best-effort ids keep
+// the batch going if one of them fills or expires before the call lands; the pair skips that one.
+const ids = snap.orders.map((o) => orders.bestEffortCancelId(o.orderId));
 if (ids.length > 0) await run(await bz.trade.cancelOrders(eth.address, user, ids));
 // ANCHOR_END: cancel
 

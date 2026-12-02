@@ -67,6 +67,11 @@ export const MAX_AMENDS_PER_CALL = 32;
 export const MAX_CANCELS_PER_CALL = MAX_ACTIVE_LIMIT_ORDERS_PER_USER + 2;
 /** Bit 192 of an amendment's id word: skip the amendment instead of reverting the batch. */
 export const AMEND_BEST_EFFORT_BIT = 1n << 192n;
+/**
+ * Bit 192 of a cancelOrders id, the same bit as the amendment flag (BazaarTypes.CANCEL_BEST_EFFORT_BIT):
+ * skip an order that has already ended instead of reverting the batch.
+ */
+export const CANCEL_BEST_EFFORT_BIT = AMEND_BEST_EFFORT_BIT;
 /** A TakeProfit or StopLoss of this size closes the whole position, whatever it is when it fires. */
 export const CLOSE_POSITION = MAX_UINT256;
 /** Arbitrum produces about four L2 blocks a second; expiries are counted in them. */
@@ -449,6 +454,17 @@ export const bestEffortAmendIdWord = (orderId: bigint, pred = 0n, pred2 = 0n) =>
 export function unpackAmendIdWord(word: bigint): { orderId: bigint; pred: bigint; pred2: bigint; bestEffort: boolean } {
   if (word < 0n || word >> 193n !== 0n) throw new InputError("amends", "An amendment's id word has bits set above the best-effort flag.");
   return { orderId: word & MAX_UINT64, pred: (word >> 64n) & MAX_UINT64, pred2: (word >> 128n) & MAX_UINT64, bestEffort: (word & AMEND_BEST_EFFORT_BIT) !== 0n };
+}
+
+/**
+ * An order's best-effort cancel id, exactly as BazaarPairLens.bestEffortCancelId packs it: the order
+ * id with {@link CANCEL_BEST_EFFORT_BIT} set. Passed to cancelOrders, it makes the pair skip the order
+ * (OrderCancelSkipped) if it has already been filled, canceled or has expired by the time the call
+ * lands, where the plain id would revert the whole batch. An ended order still holding a keeper
+ * bounty is refunded either way, and an id that names no order of the caller's still reverts.
+ */
+export function bestEffortCancelId(orderId: bigint): bigint {
+  return u64(orderId, "orderId") | CANCEL_BEST_EFFORT_BIT;
 }
 
 /**

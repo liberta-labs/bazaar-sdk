@@ -116,6 +116,7 @@ On the `orders` namespace:
 | `orders.MAX_CANCELS_PER_CALL` | `34` | Order ids per `cancelOrders`: the 32 Limit and StopLimit orders an account may hold, plus a take-profit and a stop-loss. |
 | `orders.CLOSE_POSITION` | `MAX_UINT256` | The size of a TP or SL that closes the whole position. |
 | `orders.AMEND_BEST_EFFORT_BIT` | `2n ** 192n` | The flag in an amendment's id word that skips rather than reverts. |
+| `orders.CANCEL_BEST_EFFORT_BIT` | `2n ** 192n` | The same bit in a cancelOrders id: skips an order that has already ended rather than reverts. |
 
 ### Gasless Calls and Permits
 
