@@ -414,7 +414,7 @@ describe("cancelOrders", () => {
     fake.pair("orders", ([readId]: readonly [bigint]) => readId === 7n ? storedOrder() : storedOrder({ creator: "0x0000000000000000000000000000000000000000" }));
     fake.lens("triggerBounty", 0n);
     const call = await cancelOrders(ctx, PAIR, alice.address, [bestEffortCancelId(7n)]);
-    expect(decodeFunctionData({ abi: pairAbi, data: call.data }).args[0]).toEqual([bestEffortCancelId(7n)]);
+    expect(decodeFunctionData({ abi: pairAbi, data: call.data }).args).toEqual([[bestEffortCancelId(7n)], 0n, 0n, 0n, "0x", "0x"]);
     expect(call.summary).toBe("Cancel order #7");
   });
 
