@@ -46,6 +46,22 @@ function follower(t: FakeTransport, opts: ConstructorParameters<typeof LogFollow
 }
 
 describe("decodeLiveLog", () => {
+  it("types both OrderCancelSkipped reasons for receipt logs", () => {
+    const t = new FakeTransport(10, TS);
+    t.emit(A, "OrderCancelSkipped", { pairId: PAIR_ID, orderId: 7n, owner: ALICE, reason: 0 });
+    t.emit(A, "OrderCancelSkipped", { pairId: PAIR_ID, orderId: 8n, owner: ALICE, reason: 1 });
+    const events = toRaw(t).map((log) => decodeLiveLog(log));
+    expect(events).toMatchObject([
+      { source: "pair", name: "OrderCancelSkipped", market: A, args: { pairId: PAIR_ID, orderId: 7n, owner: ALICE, reason: 0 } },
+      { source: "pair", name: "OrderCancelSkipped", market: A, args: { pairId: PAIR_ID, orderId: 8n, owner: ALICE, reason: 1 } },
+    ]);
+    for (const event of events) {
+      if (event?.source !== "pair" || event.name !== "OrderCancelSkipped") throw new Error("expected a cancellation skip");
+      const reason: number = event.args.reason;
+      expect([0, 1]).toContain(reason);
+    }
+  });
+
   it("types pair events by the SDK's units and terminator events by the pair they name", () => {
     const t = new FakeTransport(10, TS);
     t.emit(A, "OrderUpdated", { pairId: PAIR_ID, orderId: 41n, owner: ALICE, payload: payload({ action: 2, cancelReason: 1, canceledBlock: 9n }) });
@@ -280,6 +296,25 @@ const waitFor = async (cond: () => boolean, ms = 2_000) => {
 };
 
 describe("watchMarket", () => {
+  it("delivers OrderCancelSkipped without marking the book changed", async () => {
+    const { t, ctx } = marketSetup();
+    await listMarkets(ctx, { metadata: null });
+    const updates: MarketUpdate[] = [];
+    const h = watchMarket(ctx, A, (u) => updates.push(u), { pollMs: 10, minSnapshotMs: 0, refreshMs: 0, initial: false });
+    try {
+      await h.ready;
+      t.mine(1);
+      t.emit(A, "OrderCancelSkipped", { pairId: PAIR_ID, orderId: 7n, owner: ALICE, reason: 1 });
+      await waitFor(() => updates.some((u) => u.type === "snapshot"));
+    } finally {
+      h.stop();
+    }
+    expect(updates.filter((u) => u.type === "event")).toMatchObject([
+      { event: { name: "OrderCancelSkipped", args: { orderId: 7n, owner: ALICE, reason: 1 } } },
+    ]);
+    expect(updates.filter((u) => u.type === "snapshot")).toMatchObject([{ cause: "events", bookChanged: false }]);
+  });
+
   it("delivers the market's events and a snapshot after them", async () => {
     const { t, ctx } = marketSetup();
     await listMarkets(ctx, { metadata: null });
@@ -380,6 +415,26 @@ describe("watchAccount", () => {
     s.t.answer(USDC, "balanceOf", 0n).answer(USDC, "allowance", 0n);
     return s;
   }
+
+  it("delivers OrderCancelSkipped only to its owner", async () => {
+    const { t, ctx } = accountSetup();
+    await listMarkets(ctx, { metadata: null });
+    const updates: AccountUpdate[] = [];
+    const h = watchAccount(ctx, ALICE, [A], (u) => updates.push(u), { pollMs: 10, minSnapshotMs: 0, refreshMs: 0, initial: false });
+    try {
+      await h.ready;
+      t.mine(1);
+      t.emit(A, "OrderCancelSkipped", { pairId: PAIR_ID, orderId: 8n, owner: BOB, reason: 0 });
+      t.emit(A, "OrderCancelSkipped", { pairId: PAIR_ID, orderId: 7n, owner: ALICE, reason: 1 });
+      await waitFor(() => updates.some((u) => u.type === "account"));
+    } finally {
+      h.stop();
+    }
+    expect(updates.filter((u) => u.type === "event")).toMatchObject([
+      { event: { name: "OrderCancelSkipped", market: A, args: { orderId: 7n, owner: ALICE, reason: 1 } } },
+    ]);
+    expect(updates.filter((u) => u.type === "account")).toHaveLength(1);
+  });
 
   it("delivers the account's events and the market-wide ones, and refreshes the markets they touched", async () => {
     const { t, ctx } = accountSetup();
