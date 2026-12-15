@@ -92,7 +92,7 @@ Amounts are 18-decimal `bigint`s; timestamps, block numbers, sequence numbers an
 
 | Group | Events |
 |---|---|
-| Trading | `Trade`, `OrderUpdated`, `OrderAmended`, `OrderAmendSkipped` |
+| Trading | `Trade`, `OrderUpdated`, `OrderAmended`, `OrderAmendSkipped`, `OrderCancelSkipped` |
 | Positions and collateral | `PositionBucketUpdated`, `PositionModified`, `CollateralDeposited`, `CollateralWithdrawn` |
 | Fees and bounties | `FeeAccrued`, `FeesClaimed`, `TriggerBountyEscrowed`, `TriggerBountyReleased` |
 | Prices | `NewPriceUpdateAdded` |
@@ -110,6 +110,8 @@ Their arguments are the pair's own, typed in `live.PairEventArgs`. A few need a 
   11 Liquidated, 12 Deleveraged. Its `triggerPrice` is the price alone: the bounty is not part of the
   stored order.
 - `OrderAmendSkipped.reason` is 0 Inactive, 1 Expired, 2 SizeFilled, 3 BelowMinimum, 4 WouldCross.
+- `OrderCancelSkipped.reason` is 0 Inactive (already filled or canceled) or 1 Expired. It reports a
+  [best-effort cancel](managing-orders.md#best-effort-cancels) the pair skipped.
 - `InsolvencySettlementFixed.reason` is the vault-health verdict: 2 ADL timeout, 3 balance short,
   4 bad debt.
 - `InsuranceWithdrawalExecuted.amount` is the payout in 18 decimals. The contract's ABI calls it

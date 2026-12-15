@@ -44,8 +44,8 @@ Other reads:
   ([Placing Orders](orders.md#validating-as-the-user-types)).
 - `bz.orders.readTriggerBounty(pair, orderId)`: what one order's bounty escrow holds.
 - `bz.live.watchAccount(user, markets, onUpdate)`: a snapshot after every event that touches the
-  account, plus the events themselves (`OrderUpdated`, `OrderAmended`, `OrderAmendSkipped`, `Trade`,
-  ...). See [Live Updates](live-updates.md).
+  account, plus the events themselves (`OrderUpdated`, `OrderAmended`, `OrderAmendSkipped`,
+  `OrderCancelSkipped`, `Trade`, ...). See [Live Updates](live-updates.md).
 - `bz.history.orders({ account })` and `bz.history.orderEvents(...)`: past orders and their lifecycle
   from the subgraph. See [History](history.md).
 
