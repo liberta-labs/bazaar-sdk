@@ -60,6 +60,8 @@ export interface PairEventArgs {
   OrderAmended: { pairId: Hex; orderId: bigint; owner: Address; limitPrice: bigint; size: bigint; prioritySeq: number };
   /** reason: 0 Inactive, 1 Expired, 2 SizeFilled, 3 BelowMinimum, 4 WouldCross */
   OrderAmendSkipped: { pairId: Hex; orderId: bigint; owner: Address; reason: number };
+  /** reason: 0 Inactive, 1 Expired */
+  OrderCancelSkipped: { pairId: Hex; orderId: bigint; owner: Address; reason: number };
   PositionBucketUpdated: {
     pairId: Hex; owner: Address; isLong: boolean; size: bigint; entryValue: bigint; collateral: bigint; entryFundingIndex: bigint;
     globalFundingIndex: bigint; imrBp: bigint; mmrBp: bigint;
@@ -144,6 +146,7 @@ export type LiveEvent = PairEvent | TerminatorEvent;
 const NUMBER_ARGS: Readonly<Record<string, readonly string[]>> = {
   OrderAmended: ["prioritySeq"],
   OrderAmendSkipped: ["reason"],
+  OrderCancelSkipped: ["reason"],
   NewPriceUpdateAdded: ["targetPublishTs", "exponent"],
   AdlTriggered: ["adlEpoch"],
   AdlResolved: ["adlEpoch"],
@@ -553,6 +556,7 @@ const ACCOUNT_ARGS: Readonly<Record<string, readonly string[]>> = {
   OrderUpdated: ["owner"],
   OrderAmended: ["owner"],
   OrderAmendSkipped: ["owner"],
+  OrderCancelSkipped: ["owner"],
   PositionBucketUpdated: ["owner"],
   PositionModified: ["user"],
   CollateralDeposited: ["user"],
