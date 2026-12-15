@@ -229,6 +229,21 @@ describe("history queries", () => {
     await expect(H.orderEvents(ctx, { orderId: 7n })).rejects.toThrow(/pair/);
   });
 
+  it("reads skipped cancels with their reason, and filters for them", async () => {
+    const row = (action: string, skip: { amend?: string; cancel?: string }) => ({
+      id: TX, pair: { id: pairLc }, order: { orderId: "7" }, owner: { id: aliceLc }, action, cancelReason: "None",
+      amendSkipReason: skip.amend ?? null, cancelSkipReason: skip.cancel ?? null, size: "1", filledSize: "0", limitPrice: "1",
+      triggerPrice: "0", prioritySeq: "1", blockNumber: "1", timestamp: "1", transactionHash: TX, logIndex: "0",
+    });
+    const sg = new FakeSubgraph(() => ({ rows: [row("CancelSkipped", { cancel: "Expired" }), row("AmendSkipped", { amend: "WouldCross" }), row("Created", {})] }));
+    const { items } = await H.orderEvents(ctxWith(sg), { account: ALICE, action: ["CancelSkipped"] });
+    expect(sg.queries[0]).toContain("action_in: [CancelSkipped]");
+    expect(sg.queries[0]).toContain("cancelSkipReason");
+    expect(items.map((e) => [e.action, e.amendSkipReason, e.cancelSkipReason])).toEqual([
+      ["CancelSkipped", null, "Expired"], ["AmendSkipped", "WouldCross", null], ["Created", null, null],
+    ]);
+  });
+
   it("pages id-ordered lists with id_gt", async () => {
     const sg = new FakeSubgraph(() => ({ rows: [] }));
     const ctx = ctxWith(sg);
@@ -412,6 +427,13 @@ describe.skipIf(SCHEMA_TEXT === null)("selections match schema.graphql", () => {
     insurerProposals: "InsurerProposal", insurerVotes: "InsurerVote", insurerLevies: "InsurerLevy", listingProposals: "ListingProposal",
     identifierUpgradeProposals: "IdentifierUpgradeProposal",
   };
+
+  it("for the order event enums", () => {
+    const values = (name: string) => new RegExp(`enum ${name} \\{([^}]*)\\}`).exec(SCHEMA_TEXT!)![1]!.trim().split(/\s+/);
+    expect(H.ORDER_EVENT_ACTIONS).toEqual(values("OrderEventAction"));
+    expect(H.AMEND_SKIP_REASONS).toEqual(values("AmendSkipReason"));
+    expect(H.CANCEL_SKIP_REASONS).toEqual(values("CancelSkipReason"));
+  });
 
   it("for every query", async () => {
     const sg = new FakeSubgraph(() => ({ rows: [], row: null }));

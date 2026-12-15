@@ -525,7 +525,7 @@ Bazaar's subgraph: every history query and its types.
 | [`history.bookLevels`](../sdk/history.md) | function, bz | Aggregated resting size per price on one side of a pair's book, best price first (bids high to low, asks low to high). |
 | [`history.orders`](../sdk/history.md) | function, bz | Orders, newest first by creation time (`from`/`to` bound the creation time). |
 | [`history.order`](../sdk/history.md) | function, bz | One order by pair and order id, or null when the subgraph has not seen it. |
-| [`history.orderEvents`](../sdk/history.md) | function, bz | Order lifecycle events (created, triggered, canceled with its reason, amended, amend skipped), newest first. |
+| [`history.orderEvents`](../sdk/history.md) | function, bz | Order lifecycle events (created, triggered, canceled with its reason, amended, amend skipped, cancel skipped), newest first. |
 | [`history.positions`](../sdk/history.md) | function, bz | Positions (one per account and pair), by id. |
 | [`history.positionChanges`](../sdk/history.md) | function, bz | Each trade's effect on a position, newest first. |
 | [`history.positionSnapshots`](../sdk/history.md) | function, bz | The full stored position after every change (PositionBucketUpdated), newest first. |
@@ -566,7 +566,9 @@ Bazaar's subgraph: every history query and its types.
 | [`history.CancelReason`](../sdk/history.md) | type | One of `CANCEL_REASONS`. |
 | [`history.AMEND_SKIP_REASONS`](../sdk/history.md) | const | Why a best-effort amendment was skipped: Inactive, Expired, SizeFilled, BelowMinimum, WouldCross. |
 | [`history.AmendSkipReason`](../sdk/history.md) | type | One of `AMEND_SKIP_REASONS`. |
-| [`history.ORDER_EVENT_ACTIONS`](../sdk/history.md) | const | Order event kinds: Created, Triggered, Canceled, Amended, AmendSkipped. |
+| [`history.CANCEL_SKIP_REASONS`](../sdk/history.md) | const | Why a best-effort cancel was skipped: Inactive, Expired. |
+| [`history.CancelSkipReason`](../sdk/history.md) | type | One of `CANCEL_SKIP_REASONS`. |
+| [`history.ORDER_EVENT_ACTIONS`](../sdk/history.md) | const | Order event kinds: Created, Triggered, Canceled, Amended, AmendSkipped, CancelSkipped. |
 | [`history.OrderEventAction`](../sdk/history.md) | type | One of `ORDER_EVENT_ACTIONS`. |
 | [`history.PAIR_STATUSES`](../sdk/history.md) | const | Pair statuses as the subgraph records them: Active, Scheduled, SettlementFixed, Terminated. |
 | [`history.PairStatus`](../sdk/history.md) | type | One of `PAIR_STATUSES`. |
@@ -589,7 +591,7 @@ Bazaar's subgraph: every history query and its types.
 | [`history.Candle`](../sdk/history.md) | interface | OHLCV over fills. |
 | [`history.PairDayData`](../sdk/history.md) | interface | A pair's figures for one UTC day: volume, trade count, fees and OHLC. |
 | [`history.HistoryOrder`](../sdk/history.md) | interface | An order as the subgraph records it: type, side, sizes and prices, status, integrator, cancel reason and times. |
-| [`history.OrderEvent`](../sdk/history.md) | interface | One OrderUpdated, OrderAmended or OrderAmendSkipped log. |
+| [`history.OrderEvent`](../sdk/history.md) | interface | One OrderUpdated, OrderAmended, OrderAmendSkipped or OrderCancelSkipped log. |
 | [`history.HistoryPosition`](../sdk/history.md) | interface | A position as the subgraph records it: side, size, entry value and price, collateral, funding index and totals. |
 | [`history.PositionSnapshot`](../sdk/history.md) | interface | The full stored position a PositionBucketUpdated log reported. |
 | [`history.PositionChange`](../sdk/history.md) | interface | A trade's effect on one position: the maker's per fill, the taker's once per order walk at its VWAP. |

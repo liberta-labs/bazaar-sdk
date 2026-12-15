@@ -53,7 +53,7 @@ export const NETWORKS: Readonly<Record<string, NetworkPreset>> = {
     chainId: 421614,
     factory: "0x76eE437E1EB1f1BfbfADF9A9D182a90f0B4B367f",
     startBlock: 333847242,
-    subgraphUrl: "https://api.studio.thegraph.com/query/1764016/bazaar-arbitrum-sepolia/v0.2.0",
+    subgraphUrl: "https://api.studio.thegraph.com/query/1764016/bazaar-arbitrum-sepolia/v0.3.0",
     official: true,
     sendUrl: null,
     prices: TESTNET_PRICE_SIGNER,

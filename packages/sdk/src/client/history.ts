@@ -137,7 +137,9 @@ export const CANCEL_REASONS = [
 export type CancelReason = (typeof CANCEL_REASONS)[number];
 export const AMEND_SKIP_REASONS = ["Inactive", "Expired", "SizeFilled", "BelowMinimum", "WouldCross"] as const;
 export type AmendSkipReason = (typeof AMEND_SKIP_REASONS)[number];
-export const ORDER_EVENT_ACTIONS = ["Created", "Triggered", "Canceled", "Amended", "AmendSkipped"] as const;
+export const CANCEL_SKIP_REASONS = ["Inactive", "Expired"] as const;
+export type CancelSkipReason = (typeof CANCEL_SKIP_REASONS)[number];
+export const ORDER_EVENT_ACTIONS = ["Created", "Triggered", "Canceled", "Amended", "AmendSkipped", "CancelSkipped"] as const;
 export type OrderEventAction = (typeof ORDER_EVENT_ACTIONS)[number];
 export const PAIR_STATUSES = ["Active", "Scheduled", "SettlementFixed", "Terminated"] as const;
 export type PairStatus = (typeof PAIR_STATUSES)[number];
@@ -308,7 +310,7 @@ export interface HistoryOrder {
   bountyRefunded: bigint;
 }
 
-/** One OrderUpdated, OrderAmended or OrderAmendSkipped log. */
+/** One OrderUpdated, OrderAmended, OrderAmendSkipped or OrderCancelSkipped log. */
 export interface OrderEvent {
   id: Hex;
   pair: Address;
@@ -317,6 +319,7 @@ export interface OrderEvent {
   action: OrderEventAction;
   cancelReason: CancelReason;
   amendSkipReason: AmendSkipReason | null;
+  cancelSkipReason: CancelSkipReason | null;
   size: bigint;
   filledSize: bigint;
   limitPrice: bigint;
@@ -936,6 +939,7 @@ const ORDER_EVENT: Fields<OrderEvent> = {
   action: "str",
   cancelReason: "str",
   amendSkipReason: "str?",
+  cancelSkipReason: "str?",
   size: "big",
   filledSize: "big",
   limitPrice: "big",
@@ -1619,7 +1623,7 @@ export interface OrderEventFilter extends TimeOptions {
   action?: readonly OrderEventAction[];
 }
 
-/** Order lifecycle events (created, triggered, canceled with its reason, amended, amend skipped), newest first. */
+/** Order lifecycle events (created, triggered, canceled with its reason, amended, amend skipped, cancel skipped), newest first. */
 export async function orderEvents(ctx: BazaarContext, f: OrderEventFilter = {}): Promise<Page<OrderEvent>> {
   const w = withAddr(base(f), "owner", f.account, "account");
   if (f.orderId !== undefined) {

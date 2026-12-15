@@ -238,11 +238,18 @@ code outside the list throws `RangeError`); use it for the numeric `cancelReason
 
 ### Order Events
 
-`orderEvents` lists one `OrderEvent` per `OrderUpdated`, `OrderAmended` or `OrderAmendSkipped` log. Its
-`action` is one of `Created`, `Triggered`, `Canceled`, `Amended`, `AmendSkipped`; a `Canceled` event
-carries the `cancelReason`, and an `AmendSkipped` event the `amendSkipReason` (`Inactive`, `Expired`,
-`SizeFilled`, `BelowMinimum`, `WouldCross`: why a best-effort amendment left its order as it was). Each
-event also has the order's `size`, `filledSize`, `limitPrice`, `triggerPrice` and `prioritySeq` as the
+`orderEvents` lists one `OrderEvent` per `OrderUpdated`, `OrderAmended`, `OrderAmendSkipped` or
+`OrderCancelSkipped` log. Its `action` is one of `Created`, `Triggered`, `Canceled`, `Amended`,
+`AmendSkipped`, `CancelSkipped`, and three of them carry a reason:
+
+- `Canceled`: the `cancelReason`.
+- `AmendSkipped`: the `amendSkipReason`, why a best-effort amendment left its order as it was
+  (`Inactive`, `Expired`, `SizeFilled`, `BelowMinimum`, `WouldCross`).
+- `CancelSkipped`: the `cancelSkipReason`, why a
+  [best-effort cancel](managing-orders.md#best-effort-cancels) had nothing to cancel: `Inactive` (already
+  filled or canceled) or `Expired`.
+
+Each event also has the order's `size`, `filledSize`, `limitPrice`, `triggerPrice` and `prioritySeq` as the
 log reported them. For one order's lifecycle pass `pair` and `orderId` (without `pair`, `orderId` throws
 `InputError`):
 

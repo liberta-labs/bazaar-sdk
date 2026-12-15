@@ -102,13 +102,14 @@ for (const o of canceled.items) {
 // ANCHOR_END: orders
 
 // ANCHOR: order-events
-// One order's lifecycle: created, triggered, amended, amend skipped, canceled.
+// One order's lifecycle: created, triggered, amended, amend skipped, canceled, cancel skipped.
 const orderId = 42n;
 const events = await bz.history.orderEvents({ pair: eth.address, orderId, order: "asc" });
 for (const e of events.items) {
   const why =
     e.action === "Canceled" ? `: ${history.CANCEL_REASON_TEXT[e.cancelReason]}`
     : e.action === "AmendSkipped" ? ` (${e.amendSkipReason})`
+    : e.action === "CancelSkipped" ? ` (${e.cancelSkipReason})`
     : "";
   console.log(e.timestamp, e.action + why);
 }
